@@ -1,4 +1,4 @@
-<bar protocol-version="0" id="teslamate" title="TeslaMate" version="0.4.0"
+<bar protocol-version="0" id="teslamate" title="TeslaMate" version="0.5.0"
   description="Vehicle status and charging from TeslaMate" icon="ri:car-line" category="utilities"
   open-mode="flyout" window-style="standard" material="solid" notch="true" widget="true" keep-alive="true"
   homepage="https://github.com/miantiao-me/teslamate.bar" license="Apache-2.0">
