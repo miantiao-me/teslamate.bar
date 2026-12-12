@@ -19,6 +19,8 @@ Check your charge level, time to target and vehicle status from your desktop. Sw
 3. If required, enter a read-only MQTT username and password. Leave **MQTT namespace** blank unless your installation sets `MQTT_NAMESPACE`.
 4. Open the panel. If it keeps waiting for data, check the namespace and subscription permissions for `teslamate/cars/+/…` or `teslamate/<namespace>/cars/+/…`.
 
+**Only a few readings after setup?** If your MQTT settings and subscription permissions are correct, you may need to restart the TeslaMate service on your server. If you used the Docker example below, run `docker compose restart teslamate` from the directory containing your Compose file. Vehicle logging pauses briefly during the restart.
+
 The [Docker example](https://docs.teslamate.org/docs/installation/docker/) keeps Mosquitto inside Docker by default. Your computer needs access to the broker. Use a private network or VPN and keep unauthenticated MQTT off the public internet. Ports 4000 and 3000 serve the web interfaces.
 
 ## Check your vehicle

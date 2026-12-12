@@ -19,6 +19,8 @@
 3. 如需认证，填写只读 MQTT 账号的用户名和密码。仅当 TeslaMate 设置了 `MQTT_NAMESPACE` 时才需要填写「MQTT 命名空间」。
 4. 打开面板。如果一直显示「等待车辆数据」，请检查命名空间和账号对 `teslamate/cars/+/…` 或 `teslamate/<命名空间>/cars/+/…` 的订阅权限。
 
+**首次连接后只看到少量数据？** 如果 MQTT 配置和订阅权限正确，可能需要重启服务器上的 TeslaMate 服务。使用下方 Docker 示例部署时，可在服务器的 Compose 配置文件所在目录运行 `docker compose restart teslamate`。重启期间车辆数据记录会短暂中断。
+
 [Docker 示例](https://docs.teslamate.org/docs/installation/docker/)默认仅在容器网络内提供 Mosquitto。请确保电脑能通过内网或 VPN 访问 MQTT 服务，避免将匿名 MQTT 端口暴露到公网。4000 和 3000 是网页端口。
 
 ## 查看车辆
