@@ -1,0 +1,26 @@
+<bar protocol-version="0" id="teslamate" title="TeslaMate" version="0.3.0"
+  description="Vehicle status and charging from TeslaMate" icon="ri:car-line" category="utilities"
+  material="solid" notch="true" widget="true" keep-alive="true"
+  homepage="https://github.com/miantiao-me/teslamate.bar" license="Apache-2.0">
+  <locale lang="zh-Hans" description="查看 TeslaMate 车辆状态与充电进度" />
+  <permissions><network origin="{{ inputs.broker }}" /></permissions>
+  <inputs>
+    <input name="broker" type="string" label="MQTT broker" placeholder="tcp://192.168.1.10:1883" help="Use tls://host:8883 for TLS. Use tcp://host:1883 only on a trusted network.">
+      <locale lang="zh-Hans" label="MQTT 服务器" help="加密连接使用 tls://主机:8883。仅在可信网络使用 tcp://主机:1883。" />
+    </input>
+    <input name="username" type="string" label="Username"><locale lang="zh-Hans" label="用户名" /></input>
+    <input name="password" type="secret" label="Password"><locale lang="zh-Hans" label="密码" /></input>
+    <input name="namespace" type="string" label="MQTT namespace" help="Leave blank unless you set MQTT_NAMESPACE in TeslaMate.">
+      <locale lang="zh-Hans" label="MQTT 命名空间" help="仅在 TeslaMate 配置了 MQTT_NAMESPACE 时填写。" />
+    </input>
+    <input name="alerts" type="bool" label="Charging and unlocked vehicle notifications" default="true"><locale lang="zh-Hans" label="充电与未锁车通知" /></input>
+    <input name="navigation" type="bool" label="Show navigation destination and ETA" default="false"><locale lang="zh-Hans" label="显示导航目的地和预计剩余时间" /></input>
+    <input name="grafana" type="string" label="Grafana URL" placeholder="http://192.168.1.10:3000"><locale lang="zh-Hans" label="Grafana 地址" /></input>
+  </inputs>
+  <docs><![CDATA[Connect to the MQTT broker used by TeslaMate with a read-only account. Select a vehicle by name and click the battery to switch to range.]]>
+    <locale lang="zh-Hans"><![CDATA[使用只读账号连接 TeslaMate 使用的 MQTT 服务器。点击车名切换车辆，点击电量切换续航。]]></locale>
+  </docs>
+  <script apis="app crypto sockets match-media localStorage shell"><![CDATA[
+__WORKER__
+]]></script>
+</bar>
