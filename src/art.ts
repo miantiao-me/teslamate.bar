@@ -68,20 +68,26 @@ export function artwork(d: Values) {
   return last.src;
 }
 
-export function battery(level: number, fill: string) {
-  return (
-    "data:image/svg+xml," +
-    encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="56" height="26" viewBox="0 0 56 26"><rect width="50" height="26" rx="5" fill="#81868a" opacity=".32"/><rect width="${Math.min(100, Math.max(0, level)) / 2}" height="26" rx="4" fill="${fill}"/><rect x="52" y="7" width="4" height="12" rx="2" fill="#8b9097"/></svg>`,
-    )
-  );
+export function contours(ink: string) {
+  const lines = Array.from(
+    { length: 16 },
+    (_, i) =>
+      `M0 ${70 + i * 9} Q90 ${188 + i * 7} 199 ${90 + i * 7} Q282 ${16 + i * 8} 348 ${43 + i * 10}`,
+  ).join(" ");
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 348 218"><path d="${lines}" fill="none" stroke="${ink}" stroke-width=".7" opacity=".22"/></svg>`;
 }
 
-export function chargeBar(level: number, limit: number | undefined, accent: string, ink: string) {
+export function chargeBar(
+  level: number,
+  target: number | undefined,
+  accent: string,
+  ink: string,
+  width: number,
+) {
   const marker =
-    limit !== undefined && limit > 0 && limit <= 100
-      ? `<rect x="${Math.round((314 * limit) / 100)}" width="2" height="12" rx="1" fill="${ink}"/>`
-      : "";
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="632" height="24" viewBox="0 0 316 12"><rect y="3" width="316" height="6" rx="3" fill="${ink}" opacity=".15"/><rect y="3" width="${Math.min(100, Math.max(0, level)) * 3.16}" height="6" rx="3" fill="${accent}"/>${marker}</svg>`;
+    target === undefined
+      ? ""
+      : `<rect x="${((width - 3) * target) / 100}" width="3" height="14" rx="1" fill="${ink}"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * 2}" height="28" viewBox="0 0 ${width} 14"><rect y="4" width="${width}" height="6" rx="3" fill="${ink}" opacity=".16"/><rect y="4" width="${(level * width) / 100}" height="6" rx="3" fill="${accent}"/>${marker}</svg>`;
   return "data:image/svg+xml," + encodeURIComponent(svg);
 }

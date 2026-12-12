@@ -143,6 +143,6 @@ export default {
     }
   },
   render() {
-    return view(fleet, zh, theme?.matches ?? false, inputs.grafana);
+    return view(fleet, zh, theme?.matches ?? false, inputs.grafana, $metrix.platform === "windows");
   },
 };

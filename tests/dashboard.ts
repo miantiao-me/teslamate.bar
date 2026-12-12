@@ -21,3 +21,8 @@ export function dashboard(optIn = true) {
   const panel = (zh = false) => JSON.stringify(render(zh).panel);
   return { fleet, send, alert, panel, render };
 }
+
+type Node = ReturnType<typeof view>["panel"];
+export function nodes(root: Node): Node[] {
+  return [root, ...root.children.flatMap(nodes)];
+}

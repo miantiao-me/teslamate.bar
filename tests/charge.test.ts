@@ -68,3 +68,20 @@ test("charging power loss wins over a simultaneous software progress reading", (
   expect(render().tray.tooltip).toContain("Downloading 42%");
   expect(JSON.stringify(render().notch.expanded)).toContain("Progress");
 });
+
+test("counts down to the anchored ETA and hides it when a lower limit arrives first", () => {
+  const { send, panel, render } = dashboard();
+  send({
+    charging_state: "Charging",
+    battery_level: 75,
+    charge_limit_soc: 80,
+    time_to_full_charge: 0.5,
+  });
+  expect(panel()).toContain("30 min left");
+  vi.advanceTimersByTime(60000);
+  expect(panel()).toContain("29 min left");
+  send({ charge_limit_soc: 70 });
+  expect(panel()).toContain("Limit 70%");
+  expect(JSON.stringify(render().widget)).not.toMatch(/min left|20:30/);
+  expect(panel()).not.toMatch(/min left|20:30/);
+});

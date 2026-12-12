@@ -10,8 +10,14 @@ export function describeCharge(
   t: Translate,
 ) {
   const charging = active === "Charging";
-  const eta = charging && live && estimate && estimate.at > now ? estimate : undefined;
-  const timeLeft = eta ? t(eta.minutes + " min left", "剩余 " + eta.minutes + " 分钟") : "";
+  const target = percentage(data.charge_limit_soc);
+  const level = percentage(data.battery_level);
+  // MQTT can deliver a new charge target before the previous ETA is cleared.
+  const aboveTarget = level !== undefined && level >= (target ?? 100);
+  const eta =
+    charging && live && !aboveTarget && estimate && estimate.at > now ? estimate : undefined;
+  const minutes = eta ? Math.ceil((eta.at - now) / 60000) : 0;
+  const timeLeft = minutes ? t(minutes + " min left", "剩余 " + minutes + " 分钟") : "";
   const connection = toggle(
     data.plugged_in,
     t("Plugged in", "已连接充电枪"),
@@ -37,7 +43,7 @@ export function describeCharge(
       return { kind: "stopped", heading: t("Charging stopped", "充电已停止") } as const;
     return { kind: "idle", heading: connection } as const;
   }
-  const limit = units(data.charge_limit_soc, "%");
+  const limit = target === undefined ? "" : target + "%";
   const power = units(data.charger_power, " kW");
   const phases = data.charger_phases;
   const request = units(data.charge_current_request, " A");
@@ -53,12 +59,13 @@ export function describeCharge(
     port: portOpen ? t("Charge port open", "充电口已打开") : "",
     timeLeft,
     finish: eta ? clock(eta.at) : "",
-    limit: limit && (charging ? t("Target ", "充至 ") : t("Limit ", "上限 ")) + limit,
+    target,
+    limit:
+      limit && (charging && !aboveTarget ? t("Target ", "充至 ") : t("Limit ", "上限 ")) + limit,
     power,
     added: units(data.charge_energy_added, " kWh"),
-    supply: join(
-      power,
-      units(data.charger_voltage, " V"),
+    voltage: units(data.charger_voltage, " V"),
+    current: join(
       units(data.charger_actual_current, " A"),
       phases && ["1", "2", "3"].includes(phases) ? phases + t("-phase", " 相") : "",
     ),

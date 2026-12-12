@@ -1,6 +1,6 @@
 <bar protocol-version="0" id="teslamate" title="TeslaMate" version="0.4.0"
   description="Vehicle status and charging from TeslaMate" icon="ri:car-line" category="utilities"
-  material="solid" notch="true" widget="true" keep-alive="true"
+  open-mode="flyout" window-style="standard" material="solid" notch="true" widget="true" keep-alive="true"
   homepage="https://github.com/miantiao-me/teslamate.bar" license="Apache-2.0">
   <locale lang="zh-Hans" description="查看 TeslaMate 车辆状态与充电进度" />
   <permissions><network origin="{{ inputs.broker }}" /></permissions>

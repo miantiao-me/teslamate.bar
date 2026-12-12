@@ -1,6 +1,6 @@
 import { carName, focus, liveUntil, type Car, type Fleet, type Tab } from "./fleet.ts";
 import { describeCharge } from "./charge.ts";
-import { clock, numeric, units, toggle, join, type Translate } from "./format.ts";
+import { clock, percentage, units, toggle, join, type Translate } from "./format.ts";
 import { unattended } from "./alerts.ts";
 import { unattendedOpen } from "./openings.ts";
 import { travel } from "./journey.ts";
@@ -13,7 +13,7 @@ export function describe(fleet: Fleet, car: Car, t: Translate, connection: strin
   const data = readings(car);
   const title = carName(car, data);
   const active = focus(car);
-  const soc = numeric(data.battery_level);
+  const soc = percentage(data.battery_level);
   // Prefer a current rated range over an older estimate.
   const estimate =
     car.data.est_battery_range_km ??
@@ -22,7 +22,7 @@ export function describe(fleet: Fleet, car: Car, t: Translate, connection: strin
   const distance = kilometers && kilometers + " km";
   const rangeName = estimate ? t("Estimated range", "预计续航") : t("Rated range", "额定续航");
   const showingRange = !!distance && (fleet.range || soc === undefined);
-  const value = showingRange ? distance : units(data.battery_level, "%");
+  const value = showingRange ? distance : soc === undefined ? "" : soc + "%";
   const now = Date.now();
   const expires = liveUntil(car);
   const freshness =
@@ -181,7 +181,6 @@ export function describe(fleet: Fleet, car: Car, t: Translate, connection: strin
     trayIcon,
     auto,
     locks,
-    lockIcon,
     liveLock: !cached && car.data.locked ? lockIcon : undefined,
     temp,
     timing,

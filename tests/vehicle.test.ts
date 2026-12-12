@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vite-plus/test";
-import { dashboard } from "./dashboard.ts";
+import { dashboard, nodes } from "./dashboard.ts";
 
 test("new privacy and notification options default to off", () => {
   const { fleet, send, panel, alert } = dashboard(false);
@@ -113,7 +113,8 @@ test("the vehicle switcher shows each car's own battery and status", () => {
   const { send, render } = dashboard();
   send({ display_name: "First", state: "asleep", battery_level: 36 });
   send({ display_name: "Second", state: "online", battery_level: 72 }, false, "2");
-  const buttons = render().panel.children[0].children[0].props.popoverMenuButton;
+  const buttons = nodes(render().panel).find((n) => n.props.popoverMenuButton)!.props
+    .popoverMenuButton;
   expect(buttons).toMatchObject([
     { label: "First · 36% · Asleep", checked: true },
     { label: "Second · 72% · Online", checked: false },

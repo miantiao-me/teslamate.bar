@@ -1,30 +1,28 @@
-import { chargeBar } from "./art.ts";
 import type { Tab } from "./fleet.ts";
 import { openings } from "./openings.ts";
-import { join, numeric, toggle, units } from "./format.ts";
+import { join, toggle, units } from "./format.ts";
 import { wheels, type Vehicle, type Wheel } from "./summary.ts";
 import { h, icon, image, row, space, type Theme } from "./ui.ts";
 
-export function sections(info: Vehicle, ui: Theme, selected: Tab | undefined, accent: string) {
-  const { zh, t, line, pair, fg, muted, orange } = ui;
-  const { data, locks, charging, charge, soc, lowPressure, tireValue } = info;
+export function sections(info: Vehicle, ui: Theme, selected: Tab | undefined) {
+  const { zh, t, line, pair, stats, fg, muted, orange } = ui;
+  const { data, locks, charging, charge, lowPressure, tireValue } = info;
   const sentry = toggle(data.sentry_mode, t("On", "开启"), t("Off", "关闭"));
   const climateState = toggle(data.is_climate_on, t("On", "开启"), t("Off", "关闭"));
   const outside = units(data.outside_temp, "°C");
   const { open: opened, closed } = openings(data, zh);
   const { trip, route } = info;
   const { limit, added } = charge;
-  const tabs: [Tab, Parameters<typeof icon>[0], string][] = [];
+  const tabs: [Tab, string][] = [];
   if (locks || sentry || opened.length || closed.length)
-    tabs.push(["vehicle", info.lockIcon ?? "car-line", t("Vehicle", "车辆")]);
+    tabs.push(["vehicle", t("Vehicle", "车辆")]);
   if (charge.heading || limit || added || charge.port || charge.detail)
-    tabs.push(["charge", "flashlight-fill", t("Charging", "充电")]);
+    tabs.push(["charge", t("Charging", "充电")]);
   if (climateState || info.temp || outside || info.climate)
-    tabs.push(["climate", "fan", t("Climate", "空调")]);
+    tabs.push(["climate", t("Climate", "空调")]);
   if (wheels.some((key) => lowPressure(key) || tireValue(key)))
-    tabs.push(["tires", "tire", t("Tires", "胎压")]);
-  if (route || trip.driving || trip.parked || trip.last)
-    tabs.push(["trip", "navigation", t("Trips", "行程")]);
+    tabs.push(["tires", t("Tires", "胎压")]);
+  if (route || trip.driving || trip.parked || trip.last) tabs.push(["trip", t("Trips", "行程")]);
   const tab = [selected, info.auto].find((k) => tabs.some(([key]) => key === k)) ?? tabs[0]?.[0];
   function details() {
     if (!tab) return [];
@@ -59,24 +57,17 @@ export function sections(info: Vehicle, ui: Theme, selected: Tab | undefined, ac
       ];
     }
     if (tab === "charge") {
-      const heading = info.chargeHeading;
       return [
-        !!(heading || limit) &&
-          row(
-            !!heading && line(heading, 15, fg, 600),
-            space(),
-            !!limit && line(limit, 13, fg, 500),
-          ),
-        soc !== undefined &&
-          image(chargeBar(soc, numeric(data.charge_limit_soc), accent, fg), 316, 12),
-        charging
-          ? pair(t("Power", "充电功率"), charge.supply)
-          : !info.showingRange && pair(info.rangeName, info.distance),
+        charging || info.done
+          ? stats(
+              [t("Power", "功率"), charging ? charge.power : ""],
+              [t("Voltage", "电压"), charging ? charge.voltage : ""],
+              [t("Added", "已充入"), added],
+            )
+          : pair(t("Last charge", "上次充电"), added),
+        !charging && !info.showingRange && pair(info.rangeName, info.distance),
+        charging && pair(t("Current", "电流"), charge.current),
         pair(charge.detailLabel, charge.detail),
-        pair(
-          charging || info.done ? t("Energy added", "充入电量") : t("Last charge", "上次充电"),
-          added,
-        ),
       ];
     }
     if (tab === "vehicle") {
@@ -113,8 +104,7 @@ export function sections(info: Vehicle, ui: Theme, selected: Tab | undefined, ac
     if (tab === "climate")
       return [
         !!climateState && line(join(t("Climate", "空调"), climateState), 15, fg, 600),
-        pair(t("Interior", "车内温度"), info.temp),
-        pair(t("Exterior", "车外温度"), outside),
+        stats([t("Interior", "车内温度"), info.temp], [t("Exterior", "车外温度"), outside]),
       ];
     const tire = (key: Wheel) => {
       const reading = tireValue(key) || (lowPressure(key) ? t("Low", "偏低") : "");

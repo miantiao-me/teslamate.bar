@@ -1,11 +1,7 @@
-import { test, expect, vi, afterEach } from "vite-plus/test";
+import { nodes } from "./dashboard.ts";
+import { test, expect, vi } from "vite-plus/test";
 import { Fleet, focus } from "../src/fleet.ts";
 import { view } from "../src/views.ts";
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
 
 function setup(navigation = false) {
   const alert = vi.fn();
@@ -120,12 +116,7 @@ test("battery display and selected car are shared by the panel and tray", () => 
   const render = () => view(fleet, true, true);
   expect(render().tray.tooltip).toContain("35 分钟");
   function click(label: string) {
-    const buttons = render().panel.children.flatMap((node) => [
-      node,
-      ...node.children,
-      ...node.children.flatMap((n) => n.children),
-    ]);
-    const button = buttons.find((node) => node.props.label === label)!;
+    const button = nodes(render().panel).find((node) => node.props.label === label)!;
     (button.props.onClick as () => void)();
   }
   click("切换电量显示");
@@ -133,7 +124,8 @@ test("battery display and selected car are shared by the panel and tray", () => 
   send("tpms_pressure_fl", "2.9");
   click("胎压");
   expect(JSON.stringify(render().panel)).toContain("2.9 bar");
-  const menu = render().panel.children[0].children[0].props.popoverMenuButton as {
+  const menu = nodes(render().panel).find((n) => n.props.popoverMenuButton)!.props
+    .popoverMenuButton as {
     onClick(): void;
   }[];
   menu[1].onClick();
@@ -151,10 +143,10 @@ test("a responsive broker alone cannot keep an old charging ETA live", () => {
   vi.advanceTimersByTime(5 * 60000);
   const stale = view(fleet, false, false);
   expect(stale.tray.tooltip).toContain("Last known");
-  expect(stale.tray.tooltip).not.toContain("30 min left");
+  expect(stale.tray.tooltip).not.toContain("min left");
   expect(stale.notch).not.toHaveProperty("activity");
   send("healthy", "true");
-  expect(view(fleet, false, false).tray.tooltip).toContain("30 min left");
+  expect(view(fleet, false, false).tray.tooltip).toContain("25 min left");
 });
 
 test("a broker replaying only rated range gives a useful tray and no empty controls", () => {
@@ -191,9 +183,7 @@ test("a range-only panel prioritizes the reading and keeps the live status visib
   send("rated_battery_range_km", "312.8", true);
   send("healthy", "true");
   const { panel } = view(fleet, true, true);
-  const texts = panel.children
-    .flatMap((row) => row.children)
-    .filter((child) => child.type === "Text");
+  const texts = nodes(panel).filter((child) => child.type === "Text");
   const largest = texts.sort((a, b) => Number(b.props.fontSize) - Number(a.props.fontSize))[0];
   expect(largest.props.text).toBe("313");
   expect(JSON.stringify(panel).match(/等待更多数据/g)).toHaveLength(1);
@@ -318,4 +308,98 @@ test("the panel and large widget round and group the same mileage", () => {
   const { panel, widget } = view(fleet, false, true);
   expect(JSON.stringify(panel)).toContain("14,532 km");
   expect(JSON.stringify(widget.large)).toContain("14,532 km");
+});
+
+test("keeps battery and vehicle artwork together on wide and square widget families", () => {
+  const { fleet, send } = setup();
+  send("model", "3");
+  send("battery_level", "100");
+  send("healthy", "true");
+  send("inside_temp", "22");
+  const mac = view(fleet, false, true).widget;
+  const windows = view(fleet, false, true, undefined, true).widget;
+  for (const card of [windows.small, windows.medium, mac.small, mac.medium]) {
+    expect(nodes(card).map((node) => node.props.text)).toContain("100%");
+    expect(nodes(card).some((node) => String(node.props.src).startsWith("data:image/png"))).toBe(
+      true,
+    );
+  }
+  for (const card of [mac.medium, windows.small]) expect(JSON.stringify(card)).toContain("22°C");
+  for (const card of [mac.small, windows.medium])
+    expect(JSON.stringify(card)).not.toContain("22°C");
+});
+
+test("charge target and ETA remain on the instruments while viewing climate in either theme", () => {
+  const { fleet, send } = setup();
+  send("model", "S");
+  send("battery_level", "64");
+  send("charging_state", "Charging");
+  send("charge_limit_soc", "80");
+  send("time_to_full_charge", "0.58");
+  send("charger_power", "11");
+  send("charger_voltage", "230");
+  send("charge_energy_added", "23.4");
+  send("inside_temp", "21.5");
+  send("outside_temp", "13");
+  for (const dark of [false, true]) {
+    fleet.tab = "charge";
+    const { panel, widget } = view(fleet, false, dark);
+    for (const surface of [panel, widget.large]) {
+      const labels = nodes(surface).map((node) => node.props.text);
+      expect(labels).toEqual(
+        expect.arrayContaining(["64%", "Target 80%", "11 kW", "230 V", "23.4 kWh"]),
+      );
+    }
+    fleet.tab = "climate";
+    const climate = view(fleet, true, dark).panel;
+    expect(climate.props.preferredHeight).toBe(panel.props.preferredHeight);
+    const content = nodes(climate)
+      .map((node) => node.props.text)
+      .join(" ");
+    expect(content).toMatch(/剩余 35 分钟.*充至 80%/);
+    expect(content).toContain("21.5°C");
+    expect(content).toContain("13°C");
+    expect(content).not.toContain("230 V");
+  }
+});
+
+test("charge gauges retain both endpoints and reject out-of-range readings", () => {
+  const { fleet, send } = setup();
+  send("charging_state", "Charging");
+  for (const level of ["0", "100"]) {
+    send("battery_level", level);
+    send("charge_limit_soc", level);
+    const { panel, widget } = view(fleet, false, false);
+    for (const surface of [panel, ...Object.values(widget)]) {
+      const items = nodes(surface);
+      expect(items.some((item) => item.props.text === level + "%")).toBe(true);
+      const gauge = items.find((item) => String(item.props.src).startsWith("data:image/svg+xml"))!;
+      const svg = decodeURIComponent(String(gauge.props.src));
+      const marker = level === "0" ? 0 : Number(gauge.props.width) - 3;
+      expect(svg).toContain(`x="${marker}" width="3"`);
+    }
+  }
+  send("battery_level", "101");
+  send("charge_limit_soc", "-1");
+  send("rated_battery_range_km", "240");
+  const result = view(fleet, false, false);
+  expect(result.tray.title).toBe("240 km");
+  expect(JSON.stringify(result)).not.toMatch(/101%|-1%|data:image\/svg\+xml/);
+});
+
+test("setup and broker failures keep the MQTT settings action available in both languages", async () => {
+  const { fleet } = setup();
+  const open = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("$metrix", { settings: { open } });
+  for (const state of ["setup", "invalid", "denied", "disconnected"] as const) {
+    fleet.reset(state);
+    for (const zh of [false, true]) {
+      const action = nodes(view(fleet, zh, zh).panel).find(
+        (node) => node.props.label === (zh ? "MQTT 设置" : "MQTT settings"),
+      )!;
+      await (action.props.onClick as () => Promise<void>)();
+      expect(open).toHaveBeenLastCalledWith({ section: "inputs" });
+    }
+  }
+  expect(open).toHaveBeenCalledTimes(8);
 });

@@ -1,4 +1,5 @@
 declare const $metrix: {
+  readonly platform?: string;
   system(command: "app.locale"): Promise<string>;
   secret(key: string): string;
   settings: { open(options: { section: "inputs" }): Promise<void> };

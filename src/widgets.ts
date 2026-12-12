@@ -1,92 +1,133 @@
 import { join } from "./format.ts";
 import { h, image, row, space, widgetIcon, type Display } from "./ui.ts";
 
-export function widgets({ ui, info, src, cell, accent, statusColor }: Display) {
-  const { bg, fg, muted, t, line } = ui;
-  const { charge, title, value, status, brief, charging, showingRange, rangeName } = info;
-  const level = (size: number) => row(!!cell && image(cell, 24, 11), line(value, size, fg, 600));
-  const reading = (size: number) =>
-    !!value &&
-    h("Column", { gap: 3 }, line(value, size, fg, 600), showingRange && line(rangeName, 12, muted));
-  const statusRow = (detail: string) =>
-    row(
-      line(status, 13, statusColor, 500),
-      space(),
-      !!detail && detail !== status && line(detail, 12, muted),
+export function widgets({ ui, info, src, gauge, accent, statusColor }: Display, windows: boolean) {
+  const { bg, surface, fg, muted, t, line } = ui;
+  const { charge, title, value, status, brief, charging, showingRange, rangeName, liveLock } = info;
+  const reading = (size: number) => !!value && line(value, showingRange ? size - 4 : size, fg, 600);
+  const lock = !!liveLock && widgetIcon(liveLock, 15, muted);
+  const meter = (width: number) =>
+    (charging || info.done) &&
+    info.soc !== undefined &&
+    (charge.target === undefined
+      ? h("Progress", { value: info.soc / 100, color: accent })
+      : h("Row", {}, space(), gauge(width), space()));
+  const heading = (size: number) =>
+    h(
+      "Row",
+      { alignItems: "center", gap: 5 },
+      h("Row", {}, line(title, size, fg, 600), space()),
+      lock,
     );
 
-  const lock = info.liveLock;
   const small = h(
     "Column",
-    { padding: 12, background: bg, gap: 3 },
-    row(
-      src && value ? level(17) : line(title, 14, fg, 600),
-      space(),
-      !!lock && widgetIcon(lock, 15, muted),
-    ),
+    { padding: 10, background: bg, gap: 1 },
+    heading(13),
     space(),
-    src ? h("Column", { alignItems: "center" }, image(src, 126, 76)) : reading(24),
+    row(
+      reading(23),
+      space(),
+      charging && !!charge.power && line(charge.power, 12, statusColor, 500),
+    ),
+    src
+      ? h("Column", { alignItems: "end" }, image(src, 108, 62))
+      : showingRange && line(rangeName, 12, muted),
     space(),
     line(status, 12, statusColor, 500),
+    h("Column", { height: 14 }, meter(130)),
   );
 
   const caption =
     info.routeDistance ||
-    (showingRange ? rangeName : charging && charge.limit ? charge.limit : info.distance);
+    (charging && charge.limit ? charge.limit : showingRange ? rangeName : info.distance);
   const medium = h(
     "Column",
-    { padding: 14, background: bg, gap: 3 },
+    { padding: windows ? 10 : 12, background: bg, gap: 3 },
     row(
-      line(title, 16, fg, 600),
-      space(),
+      h("Row", {}, line(title, 15, fg, 600), space()),
       !!info.temp && info.temp !== brief && line(info.temp, 13, muted),
     ),
     space(),
     row(
-      !!value &&
-        h("Column", { gap: 4, height: 50 }, level(23), !!caption && line(caption, 12, muted)),
+      h(
+        "Column",
+        { gap: 3 },
+        reading(windows ? 26 : 30),
+        !!caption && line(caption, 12, muted),
+        meter(116),
+      ),
       space(),
-      !!src && image(src, 148, 86),
+      !!src && image(src, windows ? 128 : 148, windows ? 76 : 86),
     ),
     space(),
-    statusRow(brief),
+    row(
+      h("Row", {}, line(status, 13, statusColor, 500), space()),
+      !!brief && brief !== status && line(brief, 12, muted),
+    ),
   );
 
-  const metric = (label: string, content: string, alignItems: "start" | "end") =>
-    !!content &&
-    h("Column", { gap: 3, alignItems }, line(label, 12, muted), line(content, 16, fg, 600));
-  const left = info.routeDistance
-    ? metric(t("Remaining", "剩余路程"), info.routeDistance, "start")
-    : info.trip.parked?.changed
-      ? metric(t("While parked", "停车期间"), info.trip.parked.change, "start")
-      : charging
-        ? metric(charge.limit || t("Power", "充电功率"), charge.power, "start")
-        : metric(t("Interior", "车内温度"), info.temp, "start");
-  const right = info.routeEnergy
-    ? metric(t("Battery at arrival", "预计到达电量"), info.routeEnergy, "end")
-    : charging
-      ? metric(t("Vehicle", "车辆"), join(info.locks, info.temp), "end")
-      : !showingRange && info.distance
-        ? metric(rangeName, info.distance, "end")
-        : metric(t("Odometer", "总里程"), info.odometer, "end");
-  const progress =
-    charging && info.soc !== undefined && h("Progress", { value: info.soc / 100, color: accent });
-  // A fixed footer keeps the car still when the progress bar or a metric appears.
+  const metrics: [string, string][] = charging
+    ? [
+        [t("Power", "功率"), charge.power],
+        [t("Voltage", "电压"), charge.voltage],
+        [t("Added", "已充入"), charge.added],
+        [t("Interior", "车内温度"), info.temp],
+      ]
+    : [
+        [t("Remaining", "剩余路程"), info.routeDistance],
+        [t("Battery at arrival", "预计到达电量"), info.routeEnergy],
+        [t("While parked", "停车期间"), info.trip.parked?.changed ? info.trip.parked.change : ""],
+        [t("Interior", "车内温度"), info.temp],
+        [rangeName, showingRange ? "" : info.distance],
+        [t("Odometer", "总里程"), info.odometer],
+      ];
+  const visible = metrics.filter(([, content]) => content).slice(0, 3);
+  const detail = charging
+    ? join(charge.finish, charge.timeLeft)
+    : brief !== info.locks && brief !== info.temp
+      ? brief
+      : "";
   const large = h(
     "Column",
     { padding: 16, background: bg, gap: 6 },
-    row(line(title, 18, fg, 600), space(), !!src && !!value && level(16)),
+    heading(17),
     space(),
-    src ? h("Column", { alignItems: "center" }, image(src, 250, 148)) : reading(40),
+    row(
+      h(
+        "Column",
+        { gap: 4 },
+        reading(35),
+        showingRange && line(rangeName, 12, muted),
+        !!((charging || info.done) && charge.limit) && line(charge.limit, 12, muted),
+      ),
+      space(),
+      !!src && image(src, 184, 110),
+    ),
     space(),
     h(
       "Column",
-      { height: 88, gap: 7 },
-      statusRow(join(charge.finish, brief)),
-      progress,
+      { height: 122, gap: 5 },
+      row(
+        h("Row", {}, line(status, 14, statusColor, 600), space()),
+        !!detail && detail !== status && line(detail, 12, muted),
+      ),
+      h("Column", { height: 14 }, meter(292)),
       space(),
-      !!(left || right) && row(left, space(), right),
+      !!visible.length &&
+        h(
+          "Grid",
+          { columns: visible.length, gap: 7, padding: 12, background: surface, radius: 12 },
+          ...visible.map(([label, content]) =>
+            h(
+              "Column",
+              { gap: 4 },
+              line(label, 11, muted),
+              line(content, content.length > 8 ? 14 : 16, fg, 600),
+            ),
+          ),
+        ),
     ),
   );
-  return { small, medium, large };
+  return windows ? { small: medium, medium: small, large } : { small, medium, large };
 }

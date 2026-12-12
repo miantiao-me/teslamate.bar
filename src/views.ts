@@ -5,7 +5,7 @@ import { join, numeric, units } from "./format.ts";
 import { h, icon, row, space, text, theme, display } from "./ui.ts";
 import { widgets } from "./widgets.ts";
 
-export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string) {
+export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string, windows = false) {
   const ui = theme(zh, dark);
   const { t, bg, line, muted } = ui;
   const state = {
@@ -17,8 +17,10 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string)
     disconnected: t("MQTT offline · Retrying", "MQTT 已断开 · 正在重试"),
   }[fleet.state];
   const car = fleet.car;
-  const settings = () => $metrix.settings.open({ section: "inputs" });
   if (!car) {
+    const settings = t("MQTT settings", "MQTT 设置");
+    const issue =
+      fleet.state === "invalid" || fleet.state === "denied" || fleet.state === "disconnected";
     const msg = text(state, 13, "secondary");
     const empty = h(
       "Column",
@@ -29,13 +31,53 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string)
     return {
       tray: { icon: "ri:car-line", tooltip: state },
       panel: h(
-        "Column",
-        { preferredWidth: 340, padding: 24, gap: 16, alignItems: "center", background: bg },
-        icon("car-line", 34, muted),
-        line(state, 14),
-        fleet.needsHelp &&
-          line(t("Check your namespace and read access.", "请检查命名空间和订阅权限。"), 12, muted),
-        h("Button", { text: t("MQTT settings", "MQTT 设置"), onClick: settings }),
+        "Themed",
+        {
+          theme: dark ? "vantablack" : "white",
+          preferredWidth: 380,
+          preferredHeight: fleet.needsHelp ? 224 : 192,
+
+          background: bg,
+          tw: "size-full",
+        },
+        h(
+          "Column",
+          {
+            safeArea: true,
+            tw: "size-full justify-center",
+            padding: 24,
+            gap: 16,
+            alignItems: "center",
+          },
+          icon(issue ? "cloud-off-line" : "car-line", 34, issue ? ui.orange : muted),
+          line(state, 14, ui.fg, 500, 2),
+          fleet.needsHelp &&
+            line(
+              t("Check your namespace and read access.", "请检查命名空间和订阅权限。"),
+              12,
+              muted,
+            ),
+          h(
+            "ButtonBase",
+            {
+              label: settings,
+              height: 34,
+              paddingX: 14,
+              radius: 8,
+              gap: 7,
+              background: ui.surface,
+              borderWidth: 1,
+              borderColor: "transparent",
+              cursor: "pointer",
+              hover: { background: dark ? "#283e35" : "#d9eae1" },
+              pressed: { background: dark ? "#304a40" : "#cde1d6" },
+              focusVisible: { borderColor: ui.green },
+              onClick: () => $metrix.settings.open({ section: "inputs" }),
+            },
+            h("Icon", { name: "ri:settings-3-line", width: 16, height: 16, textColor: ui.green }),
+            line(settings, 13, ui.green, 600),
+          ),
+        ),
       ),
       widget: { small: empty, medium: empty, large: empty },
       notch: {
@@ -62,14 +104,14 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string)
     : alert
       ? "#ffaf68"
       : charging || info.done
-        ? "#3acf7b"
+        ? "#33cc99"
         : "#ffffff";
   const leading = icon(
     cached || alert || charging ? trayIcon : route ? "navigation" : climate ? "fan" : trayIcon,
     16,
     notchColor,
   );
-  const amount = units(data.battery_level, "%") || info.distance;
+  const amount = info.soc === undefined ? info.distance : info.soc + "%";
   const progress = mode && numeric(mode === "install" ? data.install_perc : data.download_perc);
   const meter = charging ? info.soc : progress;
   const compact =
@@ -118,6 +160,6 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string)
       ),
     },
     notch,
-    widget: widgets(model),
+    widget: widgets(model, windows),
   };
 }

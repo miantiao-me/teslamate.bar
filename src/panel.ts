@@ -1,14 +1,15 @@
+import { contours } from "./art.ts";
 import { join } from "./format.ts";
 import { describe } from "./summary.ts";
 import type { Fleet } from "./fleet.ts";
 import { sections } from "./sections.ts";
-import { h, icon, image, row, space, type Display } from "./ui.ts";
+import { h, icon, row, space, type Display } from "./ui.ts";
 
 export function panel(fleet: Fleet, display: Display, grafana?: string) {
-  const { ui, info, src, cell, accent, statusColor } = display;
-  const { zh, t, line, fg, muted, bg, dark } = ui;
-  const { title, distance, value, timing, footer, odometer } = info;
-  const { tab, tabs, details } = sections(info, ui, fleet.tab, accent);
+  const { ui, info, src, gauge, statusColor } = display;
+  const { t, line, fg, muted, bg, surface, dark } = ui;
+  const { title, distance, value, timing, footer, odometer, charge, soc } = info;
+  const { tab, tabs, details } = sections(info, ui, fleet.tab);
   const status = tab === "trip" ? info.drivingStatus : info.status;
   const menu =
     fleet.cars.size < 2
@@ -32,125 +33,164 @@ export function panel(fleet: Fleet, display: Display, grafana?: string) {
     $metrix.invalidate();
   };
   const sparse = fleet.needsHelp && !value;
-  const prominent = !src && !!value;
-  const headerStatus = prominent && title.length + status.length <= (zh ? 17 : 32) && !timing;
-  const reading = () =>
-    info.showingRange
-      ? h(
-          "Row",
-          { alignItems: "end", gap: 7 },
-          line(info.kilometers, 40, fg, 600),
-          h(
-            "Row",
-            { alignItems: "center", gap: 10, margin: [0, 0, 5, 0] },
-            line("km", 20, fg, 500),
-            line(info.rangeName, 13, muted),
-          ),
-        )
-      : row(!!cell && image(cell, 30, 14), line(value, 40, fg, 600));
-  const batteryLine = prominent
-    ? reading()
-    : row(
-        !!cell && image(cell, 24, 11),
-        line(value, 14, fg, 600),
-        !cell && line(info.rangeName, 13, muted),
-      );
+  const showCharge = tab === "charge" || info.charging || info.done;
+  const gaugeLabel = showCharge ? join(info.chargeHeading, timing) : timing;
+  const limit = showCharge && charge.limit;
+  const meter = showCharge && soc !== undefined;
+  const lock = tab !== "vehicle" && info.locks !== status && info.liveLock;
+  const reading = info.showingRange
+    ? h(
+        "Row",
+        { alignItems: "end", gap: 5 },
+        line(info.kilometers, 38, fg, 600),
+        h("Column", { paddingBottom: 4 }, line("km", 20, fg, 500)),
+      )
+    : line(value, 44, fg, 600);
   const toggleReading =
-    cell && distance
+    soc !== undefined && distance
       ? h(
           "ButtonBase",
           {
-            tw: "self-start",
+            tw: "self-start rounded-md cursor-pointer hover:bg-text/10 active:bg-text/15 focus-visible:bg-text/15",
             label: t("Switch battery display", "切换电量显示"),
+            tooltip: t("Switch battery display", "切换电量显示"),
             onClick: switchUnit,
           },
-          batteryLine,
+          reading,
         )
-      : batteryLine;
+      : reading;
+
+  const heroHeight = src ? 218 : value ? 100 : 36;
+  const hasDetails = details.some(Boolean);
+  const hasTabs = tabs.length > 1;
+  const inlineMileage = hasTabs && tabs.length <= 3 && !!odometer;
+  const hasFooter = !!footer || (!!odometer && !inlineMileage);
+  const detailHeight = tabs.some(([key]) => key === "trip" || key === "tires")
+    ? 136
+    : tabs.some(([key]) => key === "vehicle") ||
+        (info.charging && (charge.current || charge.detail))
+      ? 120
+      : 100;
   return h(
-    "Column",
+    "Themed",
     {
-      preferredWidth: 356,
+      theme: dark ? "vantablack" : "white",
+      preferredWidth: 380,
       preferredHeight:
-        (tabs.length > 1 ? 332 : tabs.length ? 261 : footer || odometer ? 166 : 136) +
-        (src ? 152 : 0) +
-        (prominent && !headerStatus ? 23 : 0) +
-        (sparse ? 26 : 0),
+        70 +
+        heroHeight +
+        (gaugeLabel || limit ? 30 : 0) +
+        (meter ? 24 : 0) +
+        (hasTabs ? 42 : 0) +
+        (hasDetails ? detailHeight + 10 : 0) +
+        (hasFooter ? 26 : 0) +
+        (sparse ? 28 : 0),
       tw: "size-full",
-      safeArea: true,
+
       background: bg,
-      padding: 20,
-      gap: headerStatus && !tab && !footer && !odometer ? 18 : 8,
     },
     h(
-      "Row",
-      { alignItems: "center", gap: 6 },
-      !menu.length
-        ? line(title, 19, fg, 600)
-        : h(
-            "ButtonBase",
-            {
-              label: title,
-              tw: "flex-row gap-1 items-center min-w-0 shrink",
-              popoverMenuButton: menu,
-            },
-            line(title, 19, fg, 600),
-            icon("arrow-down-s-line", 16, muted),
-          ),
-      space(),
-      headerStatus && line(status, 12, statusColor),
-      !!grafana &&
-        /^https?:\/\/[^\s@]+$/i.test(grafana) &&
-        h(
-          "ButtonBase",
-          { label: "Grafana", tooltip: "Grafana", onClick: () => $metrix.openURL(grafana) },
-          icon("line-chart-line", 18, muted),
-        ),
-    ),
-    headerStatus
-      ? toggleReading
-      : h(
-          "Column",
-          { gap: 3 },
-          !!value && toggleReading,
-          row(line(status, 13, statusColor), space(), !!timing && line(timing, 12, muted)),
-        ),
-    sparse &&
-      line(
-        t("Missing readings? Try restarting TeslaMate.", "读数不全？可尝试重启 TeslaMate 服务。"),
-        12,
-        muted,
-      ),
-    !!src && h("Column", { alignItems: "center" }, image(src, 256, 154)),
-    tabs.length > 1 &&
+      "Column",
+      { safeArea: true, tw: "size-full", padding: 16, gap: 10 },
       h(
         "Row",
-        { gap: 4 },
-        ...tabs.map(([key, name, label]) =>
+        { alignItems: "center", gap: 6, height: 28 },
+        !menu.length
+          ? h("Column", { tw: "flex-1 min-w-0" }, line(title, 19, fg, 600))
+          : h(
+              "ButtonBase",
+              {
+                label: title,
+                tw: "flex-row gap-1 items-center min-w-0 shrink cursor-pointer hover:bg-text/10 active:bg-text/15 rounded-md focus-visible:bg-text/15",
+                popoverMenuButton: menu,
+              },
+              line(title, 19, fg, 600),
+              icon("arrow-down-s-line", 16, muted),
+            ),
+        !!menu.length && space(),
+        !!lock && row(icon(lock, 14, muted), line(info.locks, 12, muted)),
+        !!grafana &&
+          /^https?:\/\/[^\s@]+$/i.test(grafana) &&
           h(
             "ButtonBase",
             {
-              tw: "flex-1 flex-col items-center gap-1 py-2 rounded-lg hover:bg-surfaceHover",
-              label,
-              onClick: () => {
-                fleet.tab = key;
-                $metrix.invalidate();
-              },
+              width: 28,
+              height: 28,
+              center: true,
+              radius: 7,
+              tw: "cursor-pointer hover:bg-text/10 active:bg-text/15 focus-visible:bg-text/15",
+              label: "Grafana",
+              tooltip: t("Open Grafana", "打开 Grafana"),
+              onClick: () => $metrix.openURL(grafana),
             },
-            icon(name, 21, key === tab ? fg : muted),
-            line(label, 12, key === tab ? fg : muted, key === tab ? 600 : 400),
+            icon("line-chart-line", 18, muted),
           ),
-        ),
       ),
-    !!tab && h("Column", { height: 1, background: dark ? "#303234" : "#dfe1e4" }),
-    !!tab &&
       h(
         "Column",
-        { gap: tab === "vehicle" ? 12 : tab === "charge" ? 6 : 9, paddingY: 6 },
-        ...details,
+        { height: heroHeight, tw: "relative justify-center items-start shrink-0" },
+        !!src &&
+          h("Image", {
+            svg: contours(muted),
+            width: 348,
+            height: 218,
+            tw: "absolute left-0 top-0",
+          }),
+        !!src && h("Image", { src, width: 270, height: 162, tw: "absolute right-0 bottom-0" }),
+        h(
+          "Column",
+          { tw: src ? "absolute left-0 top-2 items-start max-w-[158px]" : "items-start", gap: 2 },
+          !!value && toggleReading,
+          info.showingRange && line(info.rangeName, 12, muted),
+          row(icon(info.trayIcon, 15, statusColor), line(status, 13, statusColor, 500, 2)),
+        ),
       ),
-    !!(footer || odometer) && space(),
-    !!(footer || odometer) &&
-      row(!!footer && line(footer, 11, muted), space(), !!odometer && line(odometer, 11, muted)),
+      sparse &&
+        line(
+          t("Missing readings? Try restarting TeslaMate.", "读数不全？可尝试重启 TeslaMate 服务。"),
+          12,
+          muted,
+        ),
+      !!(gaugeLabel || limit) &&
+        row(
+          !!gaugeLabel && line(gaugeLabel, 13, fg, 600),
+          space(),
+          !!limit && line(limit, 12, muted, 500),
+        ),
+      meter && gauge(348),
+      hasTabs &&
+        h(
+          "Row",
+          { gap: 3, height: 32, alignItems: "center" },
+          ...tabs.map(([key, label]) =>
+            h(
+              "ButtonBase",
+              {
+                tw: `items-center justify-center px-2 h-8 rounded-md cursor-pointer focus-visible:bg-text/15 ${key === tab ? "bg-text/10" : "hover:bg-text/5 active:bg-text/15"}`,
+                label,
+                onClick: () => {
+                  fleet.tab = key;
+                  $metrix.invalidate();
+                },
+              },
+              line(label, 12, key === tab ? fg : muted, key === tab ? 600 : 500),
+            ),
+          ),
+          inlineMileage && space(),
+          inlineMileage && line(odometer, 11, muted),
+        ),
+      hasDetails &&
+        h(
+          "Column",
+          { background: surface, radius: 12, padding: 14, gap: 8, tw: "flex-1 justify-center" },
+          ...details,
+        ),
+      hasFooter &&
+        row(
+          !!footer && line(footer, 11, muted),
+          space(),
+          !!odometer && !inlineMileage && line(odometer, 11, muted),
+        ),
+    ),
   );
 }

@@ -1,4 +1,4 @@
-import { artwork, battery } from "./art.ts";
+import { artwork, chargeBar } from "./art.ts";
 import { translator } from "./format.ts";
 import type { Vehicle } from "./summary.ts";
 
@@ -49,30 +49,51 @@ export const row = (...children: Child[]) =>
   h("Row", { alignItems: "center", gap: 7 }, ...children);
 export function theme(zh: boolean, dark: boolean) {
   const t = translator(zh);
-  const bg = dark ? "#161718" : "#f8f9fa",
-    fg = dark ? "#f5f5f5" : "#17191c",
-    muted = dark ? "#a7aaae" : "#5e6268";
-  const green = dark ? "#3acf7b" : "#138047",
+  const bg = dark ? "#161b1a" : "#f5f8f6",
+    surface = dark ? "#242e2b" : "#e5eee9",
+    fg = dark ? "#f2f7f5" : "#1e2c28",
+    muted = dark ? "#afc1ba" : "#52645d";
+  const green = dark ? "#33cc99" : "#087453",
     orange = dark ? "#ffaf68" : "#b34410";
   const line = (s: string, size = 13, color = fg, weight = 400, maxLines = 1) =>
     text(s, size, color, weight, maxLines);
   const pair = (label: string, content: string) =>
     !!content && row(line(label, 13, muted), space(), line(content, 13, fg, 500));
-  return { zh, dark, t, bg, fg, muted, green, orange, line, pair };
+  const stats = (...items: [string, string][]) => {
+    const visible = items.filter(([, value]) => value);
+    return (
+      !!visible.length &&
+      h(
+        "Row",
+        { gap: 8 },
+        ...visible.map(([label, value]) =>
+          h(
+            "Column",
+            { tw: "flex-1 min-w-0", gap: 3 },
+            line(label, 12, muted),
+            line(value, visible.length > 2 && value.length > 8 ? 15 : 18, fg, 600),
+          ),
+        ),
+      )
+    );
+  };
+  return { zh, dark, t, bg, surface, fg, muted, green, orange, line, pair, stats };
 }
 export type Theme = ReturnType<typeof theme>;
 
 export function display(info: Vehicle, ui: Theme) {
   const { cached, alert, charging, done, soc, data } = info;
   const { green, orange, muted } = ui;
-  const accent = cached ? muted : alert ? orange : charging || done ? green : muted;
+  const accent = cached ? muted : alert ? orange : charging || done ? green : ui.fg;
   return {
     ui,
     info,
     src: artwork(data),
-    cell: soc === undefined ? undefined : battery(soc, accent),
+    gauge: (width: number) =>
+      soc !== undefined &&
+      image(chargeBar(soc, info.charge.target, accent, ui.fg, width), width, 14),
     accent,
-    statusColor: alert && !cached ? orange : muted,
+    statusColor: alert || charging || done ? accent : muted,
   };
 }
 export type Display = ReturnType<typeof display>;
