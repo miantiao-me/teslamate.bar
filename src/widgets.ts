@@ -1,4 +1,4 @@
-import { join } from "./summary.ts";
+import { join } from "./format.ts";
 import { h, image, row, space, widgetIcon, type Display } from "./ui.ts";
 
 export function widgets({ ui, info, src, cell, accent, statusColor }: Display) {
@@ -29,7 +29,9 @@ export function widgets({ ui, info, src, cell, accent, statusColor }: Display) {
     line(status, 12, statusColor, 500),
   );
 
-  const caption = showingRange ? rangeName : charging && info.limit ? info.limit : info.distance;
+  const caption =
+    info.routeDistance ||
+    (showingRange ? rangeName : charging && info.limit ? info.limit : info.distance);
   const medium = h(
     "Column",
     { padding: 14, background: bg, gap: 3 },
@@ -52,14 +54,21 @@ export function widgets({ ui, info, src, cell, accent, statusColor }: Display) {
   const metric = (label: string, content: string, alignItems: "start" | "end") =>
     !!content &&
     h("Column", { gap: 3, alignItems }, line(label, 12, muted), line(content, 16, fg, 600));
-  const left = charging
-    ? metric(info.limit || t("Power", "充电功率"), info.power, "start")
-    : metric(t("Interior", "车内温度"), info.temp, "start");
-  const right = charging
-    ? metric(t("Vehicle", "车辆"), join(info.locks, info.temp), "end")
-    : !showingRange && info.distance
-      ? metric(rangeName, info.distance, "end")
-      : metric(t("Odometer", "总里程"), info.odometer, "end");
+  const left =
+    info.route && info.routeDistance
+      ? metric(t("Remaining", "剩余路程"), info.routeDistance, "start")
+      : info.trip.parked && info.trip.parked.change !== "0%"
+        ? metric(t("While parked", "停车期间"), info.trip.parked.change, "start")
+        : charging
+          ? metric(info.limit || t("Power", "充电功率"), info.power, "start")
+          : metric(t("Interior", "车内温度"), info.temp, "start");
+  const right = info.routeEnergy
+    ? metric(t("Battery at arrival", "预计到达电量"), info.routeEnergy, "end")
+    : charging
+      ? metric(t("Vehicle", "车辆"), join(info.locks, info.temp), "end")
+      : !showingRange && info.distance
+        ? metric(rangeName, info.distance, "end")
+        : metric(t("Odometer", "总里程"), info.odometer, "end");
   const progress =
     charging && info.soc !== undefined && h("Progress", { value: info.soc / 100, color: accent });
   // A fixed footer keeps the car still when the progress bar or a metric appears.
@@ -73,7 +82,13 @@ export function widgets({ ui, info, src, cell, accent, statusColor }: Display) {
     h(
       "Column",
       { height: 88, gap: 7 },
-      statusRow,
+      info.finish
+        ? row(
+            line(status, 13, statusColor, 500),
+            space(),
+            line(join(info.finish, brief), 12, muted),
+          )
+        : statusRow,
       progress,
       space(),
       !!(left || right) && row(left, space(), right),

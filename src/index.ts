@@ -1,3 +1,4 @@
+import { openings } from "./openings.ts";
 import { restore } from "./snapshot.ts";
 import { endpoint, subscribe } from "./mqtt.ts";
 import { Fleet, carName, type Alert, type Car } from "./fleet.ts";
@@ -9,6 +10,8 @@ interface Inputs {
   namespace?: string;
   navigation?: boolean;
   alerts?: boolean;
+  attention?: boolean;
+  geofence?: boolean;
   grafana?: string;
 }
 let inputs: Inputs = {};
@@ -22,6 +25,16 @@ let zh = false;
 let theme: ReturnType<typeof matchMedia> | undefined;
 
 function notify(car: Car, reason: Alert) {
+  if (reason === "tire" || reason === "open") {
+    const body =
+      reason === "tire"
+        ? zh
+          ? "胎压警告，请检查轮胎"
+          : "Tire pressure warning"
+        : openings(car.data, zh).open.join(zh ? "、" : ", ") + (zh ? "未关闭" : " still open");
+    $metrix.notify(carName(car), body);
+    return;
+  }
   if (inputs.alerts === false) return;
   const messages = {
     Complete: zh ? "充电完成" : "Charging complete",
@@ -53,7 +66,7 @@ function start() {
   }
   // The broker can keep answering pings after TeslaMate has stopped publishing.
   const clock = setInterval(() => {
-    if (fleet.car) $metrix.invalidate();
+    if (fleet.car || fleet.needsHelp) $metrix.invalidate();
   }, 60000);
   let redraw: ReturnType<typeof setTimeout> | undefined;
   const stop = subscribe(
@@ -88,7 +101,10 @@ export default {
     disconnect();
     prepared = undefined;
     inputs = env.inputs;
-    const next = new Fleet(inputs.namespace ?? "", !!inputs.navigation, notify);
+    const next = new Fleet(inputs.namespace ?? "", !!inputs.navigation, notify, {
+      attention: inputs.attention,
+      geofence: inputs.geofence,
+    });
     fleet = next;
     if (!inputs.broker) return;
     const address = endpoint(inputs.broker);

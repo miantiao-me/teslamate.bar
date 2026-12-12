@@ -1,3 +1,4 @@
+import type { Trip } from "./journey.ts";
 import type { Car, Fleet, Values } from "./fleet.ts";
 
 // Never restore a charging session, alert, route or presence signal from disk.
@@ -39,6 +40,20 @@ export function snapshot(values: Values): Values {
   return result;
 }
 
+function savedTrip(value?: Trip): Trip | undefined {
+  if (
+    !value ||
+    !Number.isFinite(value.ended) ||
+    !Number.isFinite(value.minutes) ||
+    !Number.isFinite(value.km) ||
+    value.km <= 0 ||
+    value.minutes < 1
+  )
+    return;
+  const { ended, minutes, km, change } = value;
+  return { ended, minutes, km, change: Number.isFinite(change) ? change : undefined };
+}
+
 const storageKey = "snapshot-v1";
 
 export async function restore(fleet: Fleet, broker: string, username: string) {
@@ -54,7 +69,12 @@ export async function restore(fleet: Fleet, broker: string, username: string) {
         if (!/^\d+$/.test(entry?.id) || !entry.values) continue;
         const previous = snapshot(entry.values);
         if (Object.keys(previous).length)
-          fleet.cars.set(entry.id, { id: entry.id, data: {}, previous });
+          fleet.cars.set(entry.id, {
+            id: entry.id,
+            data: {},
+            previous,
+            lastTrip: savedTrip(entry.lastTrip),
+          });
       }
     }
   } catch {
@@ -65,6 +85,7 @@ export async function restore(fleet: Fleet, broker: string, username: string) {
     const cars = Array.from(fleet.cars.values(), (car) => ({
       id: car.id,
       values: snapshot(readings(car)),
+      lastTrip: car.lastTrip,
     })).filter((car) => Object.keys(car.values).length);
     const next = JSON.stringify({ source, cars });
     if (last === next) return;

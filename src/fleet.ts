@@ -1,9 +1,19 @@
+import { observe, readRoute, type Session, type Trip } from "./journey.ts";
+import { numeric } from "./format.ts";
+import { unattendedOpen, openingFields } from "./openings.ts";
 import { vehicleModel } from "./appearance.ts";
 import { readings, snapshot, savedFields } from "./snapshot.ts";
 import type { Connection } from "./mqtt.ts";
 
 const fields = [
   ...savedFields,
+  ...openingFields,
+  "charger_phases",
+  "charge_current_request",
+  "charge_current_request_max",
+  "scheduled_charging_start_time",
+  "service_mode",
+  "usable_battery_level",
   "state",
   "since",
   "healthy",
@@ -27,39 +37,28 @@ const fields = [
   "install_perc",
 ] as const;
 
-type Field = (typeof fields)[number];
+type Field = (typeof fields)[number] | "geofence";
 export type Values = Partial<Record<Field, string>>;
-export type Tab = "vehicle" | "charge" | "climate" | "tires";
+export type Tab = "vehicle" | "charge" | "climate" | "tires" | "trip";
 export type State = Connection | "setup" | "invalid";
-export type Alert = "Complete" | "NoPower" | "unlocked";
+export type Alert = "Complete" | "NoPower" | "unlocked" | "open" | "tire";
 export interface Car {
   id: string;
   data: Values;
   previous?: Values;
   lastSeen?: number;
-  route?: { destination: string; minutes: number };
+  route?: ReturnType<typeof readRoute>;
+  arrivalAt?: number;
+  completionAt?: number;
+  session?: Session;
+  lastTrip?: Trip;
   activity?: { id: string; expiresAt: number; kind: NonNullable<ReturnType<typeof focus>> };
-  unlockReminder?: ReturnType<typeof setTimeout> | "sent";
+  reminders?: Partial<Record<"unlocked" | "open", ReturnType<typeof setTimeout> | "sent">>;
 }
 
 export function carName(car: Car) {
   const data = readings(car);
   return data.display_name || vehicleModel(data.model) || data.model || "Tesla #" + car.id;
-}
-
-function readRoute(value: string) {
-  try {
-    const route = JSON.parse(value);
-    if (
-      typeof route?.destination === "string" &&
-      route.destination &&
-      Number.isFinite(route.minutes_to_arrival) &&
-      route.minutes_to_arrival >= 0
-    )
-      return { destination: route.destination, minutes: Math.ceil(route.minutes_to_arrival) };
-  } catch {
-    /* TeslaMate clears an inactive route with an empty message. */
-  }
 }
 
 function inProgress(value?: string) {
@@ -92,13 +91,19 @@ export function focus(car: Car) {
 }
 
 export function unattended(d: Values) {
-  return d.locked === "false" && d.is_user_present === "false" && d.state === "online";
+  return (
+    d.locked === "false" &&
+    d.is_user_present === "false" &&
+    d.state === "online" &&
+    d.service_mode !== "true"
+  );
 }
 
-function cancelReminder(car: Car) {
-  if (car.unlockReminder === undefined) return;
-  if (car.unlockReminder !== "sent") clearTimeout(car.unlockReminder);
-  car.unlockReminder = undefined;
+function cancelReminder(car: Car, key: "unlocked" | "open") {
+  const timer = car.reminders?.[key];
+  if (timer === undefined) return;
+  if (timer !== "sent") clearTimeout(timer);
+  delete car.reminders?.[key];
 }
 
 function clearChangedAppearance(car: Car, value: string) {
@@ -129,18 +134,29 @@ export class Fleet {
     namespace: string,
     navigation: boolean,
     private alert: (car: Car, reason: Alert) => void,
+    private options: { geofence?: boolean; attention?: boolean } = {},
   ) {
     this.prefix = namespace ? "teslamate/" + namespace + "/cars/" : "teslamate/cars/";
     if (navigation) this.filters.add("active_route");
+    if (options.geofence) this.filters.add("geofence");
     this.topics = Array.from(this.filters, (key) => this.prefix + "+/" + key);
+  }
+  private connectedAt = 0;
+  get needsHelp() {
+    return this.state === "connected" && Date.now() - this.connectedAt >= 60000;
   }
   get car(): Car | undefined {
     return this.cars.get(this.selected) ?? this.cars.values().next().value;
   }
   reset(state: State) {
     this.state = state;
+    if (state === "connected") this.connectedAt = Date.now();
     for (const car of this.cars.values()) {
-      cancelReminder(car);
+      cancelReminder(car, "unlocked");
+      cancelReminder(car, "open");
+      car.session = undefined;
+      car.arrivalAt = undefined;
+      car.completionAt = undefined;
       car.lastSeen = undefined;
       car.activity = undefined;
       car.route = undefined;
@@ -149,6 +165,16 @@ export class Fleet {
         car.data = {};
       }
     }
+  }
+  private reminder(car: Car, kind: "unlocked" | "open", active: boolean, live: boolean) {
+    if (!active || car.data.healthy === "false" || car.data.service_mode === "true")
+      return cancelReminder(car, kind);
+    if (!live || car.reminders?.[kind] !== undefined) return;
+    const reminders = (car.reminders ??= {});
+    reminders[kind] = setTimeout(() => {
+      reminders[kind] = "sent";
+      this.alert(car, kind);
+    }, 120000);
   }
   receive(topic: string, value: string, retained: boolean) {
     if (!topic.startsWith(this.prefix)) return;
@@ -159,8 +185,17 @@ export class Fleet {
     this.cars.set(id, car);
     const d = car.data;
     const prior = d.charging_state;
+    const previousState = d.state;
+    const now = Date.now();
+    const tireWarning =
+      this.options.attention &&
+      key !== "active_route" &&
+      key.startsWith("tpms_soft_warning_") &&
+      value === "true" &&
+      d[key] === "false";
     if (key === "active_route") {
       car.route = readRoute(value);
+      car.arrivalAt = car.route && now + car.route.minutes * 60000;
     } else {
       if (key === "model") clearChangedAppearance(car, value);
       delete car.previous?.[key];
@@ -168,20 +203,28 @@ export class Fleet {
       else d[key] = value;
     }
 
-    // A replay may invalidate a pending alert but must never start one.
-    if (d.healthy === "false" || !unattended(d)) cancelReminder(car);
-    else if (
-      !retained &&
-      car.unlockReminder === undefined &&
-      (key === "is_user_present" || key === "locked" || key === "state")
-    ) {
-      car.unlockReminder = setTimeout(() => {
-        car.unlockReminder = "sent";
-        this.alert(car, "unlocked");
-      }, 120000);
+    if (key === "time_to_full_charge") {
+      const hours = numeric(d.time_to_full_charge);
+      car.completionAt = hours && hours > 0 ? now + Math.ceil(hours * 60) * 60000 : undefined;
     }
+    // A replay may invalidate a pending alert but must never start one.
+    const presence = key === "is_user_present" || key === "state";
+    this.reminder(car, "unlocked", unattended(d), !retained && (presence || key === "locked"));
+    if (this.options.attention) {
+      this.reminder(
+        car,
+        "open",
+        unattendedOpen(d),
+        !retained &&
+          (presence ||
+            (key !== "charge_port_door_open" && key.endsWith("_open")) ||
+            key === "sun_roof_state"),
+      );
+      if (!retained && tireWarning && d.healthy !== "false" && d.service_mode !== "true")
+        this.alert(car, "tire");
+    }
+    observe(car, previousState, now, retained);
     if (retained) return;
-    const now = Date.now();
     car.lastSeen = now;
     const kind = focus(car);
     if (kind !== car.activity?.kind) {

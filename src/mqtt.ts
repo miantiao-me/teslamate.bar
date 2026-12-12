@@ -134,11 +134,13 @@ export function subscribe(
           ),
         );
       } else if (header === 0x90) {
+        // A read-only account can grant the original fields and deny newer topics.
         if (
           phase !== "subscribe" ||
           body.readUInt16BE(0) !== 1 ||
           body.length !== topics.length + 2 ||
-          body.subarray(2).some((code) => code !== 0)
+          !body.subarray(2).includes(0) ||
+          body.subarray(2).some((code) => code !== 0 && code !== 0x80)
         )
           return fail("denied");
         phase = "ready";

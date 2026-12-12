@@ -1,5 +1,6 @@
 import { artwork, battery } from "./art.ts";
-import { translator, type Vehicle } from "./summary.ts";
+import { translator } from "./format.ts";
+import type { Vehicle } from "./summary.ts";
 
 type Node = { type: string; props: Record<string, unknown>; children: Node[] };
 type Child = Node | false | undefined;
@@ -7,8 +8,13 @@ export function h(type: string, props: Record<string, unknown> = {}, ...children
   return { type, props, children: children.filter((child): child is Node => !!child) };
 }
 export const space = () => h("Spacer");
-export const text = (text: string, fontSize = 13, textColor = "primary", fontWeight = 400) =>
-  h("Text", { text, fontSize, textColor, fontWeight, maxLines: 1 });
+export const text = (
+  text: string,
+  fontSize = 13,
+  textColor = "primary",
+  fontWeight = 400,
+  maxLines = 1,
+) => h("Text", { text, fontSize, textColor, fontWeight, maxLines });
 export const image = (src: string, width: number, height: number) =>
   h("Image", { src, width, height });
 // Remote raster icons do not inherit textColor on all native surfaces.
@@ -48,7 +54,8 @@ export function theme(zh: boolean, dark: boolean) {
     muted = dark ? "#a7aaae" : "#5e6268";
   const green = dark ? "#3acf7b" : "#138047",
     orange = dark ? "#ffaf68" : "#b34410";
-  const line = (s: string, size = 13, color = fg, weight = 400) => text(s, size, color, weight);
+  const line = (s: string, size = 13, color = fg, weight = 400, maxLines = 1) =>
+    text(s, size, color, weight, maxLines);
   const pair = (label: string, content: string) =>
     !!content && row(line(label, 13, muted), space(), line(content, 13, fg, 500));
   return { zh, dark, t, bg, fg, muted, green, orange, line, pair };

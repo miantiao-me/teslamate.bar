@@ -1,4 +1,4 @@
-<bar protocol-version="0" id="teslamate" title="TeslaMate" version="0.3.0"
+<bar protocol-version="0" id="teslamate" title="TeslaMate" version="0.4.0"
   description="Vehicle status and charging from TeslaMate" icon="ri:car-line" category="utilities"
   material="solid" notch="true" widget="true" keep-alive="true"
   homepage="https://github.com/miantiao-me/teslamate.bar" license="Apache-2.0">
@@ -15,6 +15,8 @@
     </input>
     <input name="alerts" type="bool" label="Charging and unlocked vehicle notifications" default="true"><locale lang="zh-Hans" label="充电与未锁车通知" /></input>
     <input name="navigation" type="bool" label="Show navigation destination and ETA" default="false"><locale lang="zh-Hans" label="显示导航目的地和预计剩余时间" /></input>
+    <input name="geofence" type="bool" label="Show TeslaMate geofence names" default="false"><locale lang="zh-Hans" label="显示 TeslaMate 地理围栏名称" /></input>
+    <input name="attention" type="bool" label="Open door, window and tire pressure alerts" default="false"><locale lang="zh-Hans" label="门窗未关与胎压提醒" /></input>
     <input name="grafana" type="string" label="Grafana URL" placeholder="http://192.168.1.10:3000"><locale lang="zh-Hans" label="Grafana 地址" /></input>
   </inputs>
   <docs><![CDATA[Connect to the MQTT broker used by TeslaMate with a read-only account. Select a vehicle by name and click the battery to switch to range.]]>

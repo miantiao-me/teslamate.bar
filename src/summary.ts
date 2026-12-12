@@ -8,33 +8,19 @@ import {
   type Fleet,
   type Tab,
 } from "./fleet.ts";
+import { clock, numeric, units, toggle, join, type Translate } from "./format.ts";
+import { unattendedOpen } from "./openings.ts";
+import { travel } from "./journey.ts";
 import { readings } from "./snapshot.ts";
-
-export const translator = (zh: boolean) => (en: string, cn: string) => (zh ? cn : en);
-
-export const join = (...parts: string[]) => parts.filter(Boolean).join(" · ");
-export const number = (s?: string) => (s?.trim() && Number.isFinite(+s) ? +s : undefined);
-export function units(value: string | undefined, suffix: string, round = false) {
-  const n = number(value);
-  return n === undefined ? "" : (round ? Math.round(n) : n) + suffix;
-}
-export function toggle(value: string | undefined, yes: string, no: string) {
-  return value === "true" ? yes : value === "false" ? no : "";
-}
 
 export const wheels = ["fl", "fr", "rl", "rr"] as const;
 export type Wheel = (typeof wheels)[number];
 
-export function describe(
-  fleet: Fleet,
-  car: Car,
-  t: ReturnType<typeof translator>,
-  connection: string,
-) {
+export function describe(fleet: Fleet, car: Car, t: Translate, connection: string) {
   const data = readings(car);
   const title = carName(car);
   const active = focus(car);
-  const soc = number(data.battery_level);
+  const soc = numeric(data.battery_level);
   // Prefer a current rated range over an older estimate.
   const estimate =
     car.data.est_battery_range_km ??
@@ -61,6 +47,12 @@ export function describe(
   const sleeping = data.state === "asleep" || data.state === "offline";
   const lowPressure = (key: Wheel) => data[`tpms_soft_warning_${key}`] === "true";
   const tireValue = (key: Wheel) => units(data[`tpms_pressure_${key}`], " bar");
+  const openingWarning =
+    car.data.trunk_open === "true"
+      ? t("Trunk open", "后备厢未关")
+      : car.data.frunk_open === "true"
+        ? t("Frunk open", "前备厢未关")
+        : t("Check doors and windows", "请检查门窗");
   const warning: { tab: Tab; label: string } | undefined =
     active === "NoPower"
       ? { tab: "charge", label: t("Charging power lost", "充电电源中断") }
@@ -68,15 +60,31 @@ export function describe(
         ? { tab: "vehicle", label: t("Unlocked", "未上锁") }
         : wheels.some(lowPressure)
           ? { tab: "tires", label: t("Tire pressure warning", "胎压警告") }
-          : undefined;
+          : !cached && unattendedOpen(car.data)
+            ? { tab: "vehicle", label: openingWarning }
+            : undefined;
   const charging = active === "Charging";
   const done = active === "Complete";
   const climate = active === "climate";
   const mode = cached || sleeping ? undefined : update(data);
-  const hours = number(data.time_to_full_charge);
+  const hours = numeric(data.time_to_full_charge);
   const duration = (n: number) => n + t(" min", " 分钟");
   const eta = !cached && hours !== undefined && hours > 0 ? duration(Math.ceil(hours * 60)) : "";
   const timeLeft = eta && t(eta + " left", "剩余 " + eta);
+  const finish =
+    charging && timeLeft && car.completionAt && car.completionAt > Date.now()
+      ? clock(car.completionAt)
+      : "";
+  const start = Date.parse(data.scheduled_charging_start_time ?? "");
+  const scheduled =
+    !cached &&
+    !charging &&
+    !done &&
+    active !== "NoPower" &&
+    data.plugged_in === "true" &&
+    start > Date.now()
+      ? clock(start)
+      : "";
   const chargeHeading =
     active === "NoPower"
       ? t("Check power supply", "请检查充电电源")
@@ -84,14 +92,21 @@ export function describe(
         ? timeLeft || t("Charging", "充电中")
         : done
           ? t("Charge complete", "充电完成")
-          : data.charging_state === "Stopped"
-            ? t("Charging stopped", "充电已停止")
-            : toggle(
-                data.plugged_in,
-                t("Plugged in", "已连接充电枪"),
-                t("Unplugged", "未连接充电枪"),
-              );
+          : scheduled
+            ? t("Scheduled for ", "预约充电 ") + scheduled
+            : data.charging_state === "Stopped"
+              ? t("Charging stopped", "充电已停止")
+              : toggle(
+                  data.plugged_in,
+                  t("Plugged in", "已连接充电枪"),
+                  t("Unplugged", "未连接充电枪"),
+                );
   const route = !cached && active === "navigation" ? car.route : undefined;
+  const arrival = route && car.arrivalAt && car.arrivalAt > Date.now() ? clock(car.arrivalAt) : "";
+  const routeEnergy = route?.energy !== undefined ? route.energy + "%" : "";
+  const routeDistance = route?.km !== undefined ? route.km + " km" : "";
+  const trip = travel(car, !cached, t);
+  const place = !cached && data.state !== "driving" ? (data.geofence ?? "") : "";
   const software =
     mode === "install"
       ? t("Installing", "正在安装") + " " + units(data.install_perc, "%")
@@ -114,20 +129,22 @@ export function describe(
     if (charging) return t("Charging", "充电中");
     if (route) return route.destination + " · " + duration(route.minutes);
     if (mode) return software;
+    if (data.service_mode === "true") return t("Service mode", "维修模式");
+    if (scheduled) return chargeHeading;
     if (climate) return t("Preconditioning", "正在预调温度");
     if (done) return chargeHeading;
     if (data.charging_state === "Stopped" && data.plugged_in === "true" && !sleeping)
       return chargeHeading;
-    return vehicleState[data.state ?? ""] ?? "";
+    return join(vehicleState[data.state ?? ""] ?? "", place);
   }
   const normal = summary();
+  const withSaved = (label: string) =>
+    join(label, partial ? t("Includes saved readings", "含上次记录") : "");
   const status = {
     disconnected: connection,
     unhealthy: t("TeslaMate logger unavailable", "TeslaMate 记录异常"),
     last: join(t("Last known", "上次记录"), normal),
-    live:
-      join(normal, partial ? t("Includes saved readings", "含上次记录") : "") ||
-      t("Waiting for more data", "等待更多数据"),
+    live: withSaved(normal) || t("Waiting for more data", "等待更多数据"),
   }[freshness];
   const alert = !!warning;
   const trayIcon = cached
@@ -141,7 +158,9 @@ export function describe(
           : mode
             ? "download-line"
             : "car-line";
-  const auto: Tab = warning?.tab ?? (charging || done ? "charge" : climate ? "climate" : "vehicle");
+  const auto: Tab =
+    warning?.tab ??
+    (charging || done || scheduled ? "charge" : route ? "trip" : climate ? "climate" : "vehicle");
   const lockIcon =
     data.locked === "true" ? "lock-fill" : data.locked === "false" ? "lock-unlock-line" : undefined;
   const lockState = toggle(data.locked, t("Locked", "已上锁"), t("Unlocked", "未上锁"));
@@ -166,7 +185,30 @@ export function describe(
       ? join(software, data.update_version ?? "")
       : (data.version?.split(" ")[0] ?? "");
   const odometer = units(data.odometer, " km", true).replace(/\B(?=(\d{3})+\b)/g, ",");
-  const brief = charging && timeLeft ? timeLeft : done ? added : climate ? temp : locks;
+  const brief =
+    charging && timeLeft
+      ? timeLeft
+      : route
+        ? arrival || routeDistance
+        : done
+          ? added
+          : climate
+            ? temp
+            : locks;
+  const timing = finish ? t("By ", "预计 ") + finish + t("", " 完成") : since;
+  const request = units(data.charge_current_request, " A");
+  const maxCurrent = units(data.charge_current_request_max, " A");
+  const phase = data.charger_phases;
+  const phases = phase && ["1", "2", "3"].includes(phase) ? phase + t("-phase", " 相") : "";
+  const supply = join(
+    power,
+    units(data.charger_voltage, " V"),
+    units(data.charger_actual_current, " A"),
+    phases,
+  );
+  const usable = numeric(data.usable_battery_level);
+  const usableLevel =
+    usable !== undefined && usable >= 0 && usable <= 100 && usable !== soc ? usable + "%" : "";
 
   return {
     data,
@@ -188,6 +230,7 @@ export function describe(
     route,
     normal,
     status,
+    drivingStatus: route && !alert ? withSaved(vehicleState.driving) : status,
     trayIcon,
     auto,
     locks,
@@ -197,7 +240,16 @@ export function describe(
     power,
     added,
     limit,
-    since,
+    timing,
+    finish,
+    routeEnergy,
+    routeDistance,
+    arrival,
+    trip,
+    supply,
+    request,
+    maxCurrent,
+    usableLevel,
     odometer,
     brief,
     lowPressure,

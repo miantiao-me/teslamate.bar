@@ -1,6 +1,7 @@
 import type { Fleet } from "./fleet.ts";
 import { panel } from "./panel.ts";
-import { describe, join, number, units } from "./summary.ts";
+import { describe } from "./summary.ts";
+import { join, numeric, units } from "./format.ts";
 import { h, icon, row, space, text, theme, display } from "./ui.ts";
 import { widgets } from "./widgets.ts";
 
@@ -32,6 +33,8 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string)
         { preferredWidth: 340, padding: 24, gap: 16, alignItems: "center", background: bg },
         icon("car-line", 34, muted),
         line(state, 14),
+        fleet.needsHelp &&
+          line(t("Check your namespace and read access.", "请检查命名空间和订阅权限。"), 12, muted),
         h("Button", { text: t("MQTT settings", "MQTT 设置"), onClick: settings }),
       ),
       widget: { small: empty, medium: empty, large: empty },
@@ -45,8 +48,14 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string)
   const info = describe(fleet, car, t, state);
   const model = display(info, ui);
   const { data, cached, alert, charging, climate, route, mode, trayIcon, brief, status } = info;
-  const label = charging ? info.limit : info.temp;
-  const secondary = charging ? info.power : climate ? units(data.outside_temp, "°C") : brief;
+  const label = route ? info.routeDistance : charging ? info.limit : info.temp;
+  const secondary = route
+    ? join(info.arrival, info.routeEnergy && t("Arrive at ", "到达 ") + info.routeEnergy)
+    : charging
+      ? join(info.power, info.finish)
+      : climate
+        ? units(data.outside_temp, "°C")
+        : brief;
   const notchColor = cached
     ? "#c1c4c9"
     : alert
@@ -60,7 +69,7 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string)
     notchColor,
   );
   const amount = units(data.battery_level, "%") || info.distance;
-  const progress = mode && number(mode === "install" ? data.install_perc : data.download_perc);
+  const progress = mode && numeric(mode === "install" ? data.install_perc : data.download_perc);
   const meter = charging ? info.soc : progress;
   const compact =
     cached || alert || charging
@@ -96,7 +105,17 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string)
   };
   return {
     panel: panel(fleet, model, grafana),
-    tray: { icon: "ri:" + trayIcon, title: info.value, tooltip: join(info.title, status, brief) },
+    tray: {
+      icon: "ri:" + trayIcon,
+      title: info.value,
+      tooltip: join(
+        info.title,
+        status,
+        brief,
+        info.finish,
+        info.routeDistance && info.arrival ? info.routeDistance : "",
+      ),
+    },
     notch,
     widget: widgets(model),
   };

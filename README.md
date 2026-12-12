@@ -2,7 +2,7 @@ English | [简体中文](README.zh-CN.md)
 
 # TeslaMate for Metrix.Bar
 
-Check your charge level, time to target and vehicle status from your desktop. Switch between vehicles by name and click the battery to toggle between percentage and range in kilometers.
+Check your charge level, time to target and vehicle status from your desktop. Click the vehicle name to compare your cars and switch between them. Click the battery to toggle between percentage and range in kilometers.
 
 |                                                                                                                  Panel                                                                                                                  |                                                                                                                   Large widget                                                                                                                    |                    Notch                     |
 | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: | :-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: | :------------------------------------------: |
@@ -25,11 +25,24 @@ The [Docker example](https://docs.teslamate.org/docs/installation/docker/) keeps
 
 ## Check your vehicle
 
-- Select **Vehicle**, **Charging**, **Climate** or **Tires** for details. Closing the panel restores automatic selection. If only range is available, you’ll see it in kilometers. More sections appear as TeslaMate supplies readings.
+- Select **Vehicle**, **Charging**, **Climate**, **Tires** or **Trips** for details. Closing the panel restores automatic selection. If only range is available, you’ll see it in kilometers. More sections appear as TeslaMate supplies readings.
 - The panel and widgets show a local illustration when TeslaMate reports a Model S, 3, X, Y or Cybertruck. Paint, wheel finish and rim size are approximate. Unknown paint appears in neutral gray. Illustrations represent the model family and may differ from your model year or exact wheels. Without a recognized model, the panel highlights charge level or range.
 - Charging notifications cover completion and power loss during a charge. An unlocked reminder requires an online vehicle that reports no occupant and stays unlocked for two minutes. You can turn these notifications off in settings.
 - Enter a **Grafana URL** to open your own history dashboard from the chart icon.
 - On macOS and Windows, Metrix.Bar Plus can show charging, preconditioning, software updates and navigation in the notch. Navigation is off by default.
+
+## Charging and trips
+
+- **Charging** shows the next scheduled start when plugged in. During a charge, check the estimated finish time, time remaining, power, voltage, current and phase count. Requested and maximum current appear when reported. Times use your computer’s time zone.
+- **Parking** in **Trips** shows the time observed and battery change while parked. Tracking continues through vehicle sleep. Charging, driving or disconnecting ends the interval.
+- **Driving** shows distance, duration and battery change once the dashboard observes a departure and the odometer advances. Each car keeps its most recent completed drive summary. The dashboard cannot recover drives missed while your computer was asleep, disconnected or the dashboard was closed.
+- **Navigation** opens in **Trips** when you enable **Show navigation destination and ETA** and start a route. Check the destination, arrival time, distance remaining, expected battery at arrival and traffic delay as available.
+
+## Optional alerts and places
+
+- **Vehicle** identifies open doors, windows and the sunroof when TeslaMate reports them individually. Otherwise it shows the available group status.
+- Enable **Open door, window and tire pressure alerts** for a reminder if a door, window, frunk or trunk stays open for two minutes while the car is online or charging and unoccupied. You’ll also get a notification when tire pressure changes from normal to a warning. This option is off by default and independent of charging and unlocked vehicle notifications.
+- Enable **Show TeslaMate geofence names** to see familiar places such as Home or Work while parked. Names come from your TeslaMate settings. This option is off by default.
 
 ## Choose a desktop widget
 
@@ -37,7 +50,7 @@ All sizes follow the vehicle and display unit selected in the panel.
 
 - **Small** shows charge or range, status and a lock icon. The icon disappears when disconnected or when only saved readings are available.
 - **Medium** adds cabin temperature and range. In percentage mode, you can see the charge target and estimated time remaining while charging.
-- **Large** shows cabin temperature and range while parked, then progress, power and time remaining while charging. Select range mode to see the odometer at the bottom right while parked.
+- **Large** shows cabin temperature and range while parked, then progress, power and time remaining while charging. When the battery level changes while parked, the change appears at the bottom left. During navigation, see distance remaining and expected battery at arrival.
 
 ## Why are some readings missing or out of date?
 
@@ -49,9 +62,9 @@ Confirm safety-critical information in the Tesla app.
 
 ## Privacy and permissions
 
-The dashboard reads MQTT messages in the background. It cannot control or wake the vehicle and needs no Tesla credentials. Plain TCP sends MQTT credentials and messages without encryption. The password stays in the system credential store. The dashboard stores the selected car ID, battery display unit and one local snapshot per vehicle for the current broker, username and namespace. This includes vehicle name, appearance, software version, mileage, battery, charge limit, door and lock status, Sentry Mode, temperatures and tire pressure. Saved readings are labeled and cannot trigger alerts.
+The dashboard reads MQTT messages in the background. It cannot control or wake the vehicle and needs no Tesla credentials. Plain TCP sends MQTT credentials and messages without encryption. The password stays in the system credential store. The dashboard stores the selected car ID, battery display unit and one local snapshot per vehicle for the current broker, username and namespace. This includes vehicle name, appearance, software version, mileage, battery, charge limit, door and lock status, Sentry Mode, temperatures and tire pressure. It also saves one drive summary per car with end time, distance, duration and battery change. Saved readings are labeled and cannot trigger alerts.
 
-VIN and position topics are excluded. Navigation is off by default. Enabling it subscribes to a route message that can include coordinates. Only the destination and time remaining are used, and they may appear on your desktop. Grafana opens in your browser only when clicked.
+VIN and coordinate topics are excluded. Navigation and geofences are opt-in. Coordinates in route messages are discarded. Destinations and place names may appear on your desktop. Routes and geofence names are never saved to local storage. Grafana opens in your browser only when clicked.
 
 ## License
 
