@@ -1,7 +1,8 @@
 import { openings } from "./openings.ts";
 import { restore } from "./snapshot.ts";
 import { endpoint, subscribe } from "./mqtt.ts";
-import { Fleet, carName, type Alert, type Car } from "./fleet.ts";
+import type { Alert } from "./alerts.ts";
+import { Fleet, carName, type Car } from "./fleet.ts";
 import { view } from "./views.ts";
 
 interface Inputs {
@@ -25,23 +26,18 @@ let zh = false;
 let theme: ReturnType<typeof matchMedia> | undefined;
 
 function notify(car: Car, reason: Alert) {
-  if (reason === "tire" || reason === "open") {
-    const body =
-      reason === "tire"
-        ? zh
-          ? "胎压警告，请检查轮胎"
-          : "Tire pressure warning"
-        : openings(car.data, zh).open.join(zh ? "、" : ", ") + (zh ? "未关闭" : " still open");
-    $metrix.notify(carName(car), body);
-    return;
-  }
-  if (inputs.alerts === false) return;
+  if (inputs.alerts === false && reason !== "open" && reason !== "tire") return;
   const messages = {
     Complete: zh ? "充电完成" : "Charging complete",
     NoPower: zh ? "充电电源中断" : "Charging power lost",
     unlocked: zh ? "车辆仍未上锁" : "Vehicle still unlocked",
+    tire: zh ? "胎压警告，请检查轮胎" : "Tire pressure warning",
   };
-  $metrix.notify(carName(car), messages[reason]);
+  const body =
+    reason === "open"
+      ? openings(car.data, zh).open.join(zh ? "、" : ", ") + (zh ? "未关闭" : " still open")
+      : messages[reason];
+  $metrix.notify(carName(car), body);
 }
 
 function disconnect() {

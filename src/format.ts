@@ -5,6 +5,11 @@ export function numeric(value?: string) {
   return value?.trim() && Number.isFinite(+value) ? +value : undefined;
 }
 
+export function percentage(value?: string) {
+  const level = numeric(value);
+  return level !== undefined && level >= 0 && level <= 100 ? level : undefined;
+}
+
 export type Translate = ReturnType<typeof translator>;
 export function units(value: string | undefined, suffix: string, round = false) {
   const n = numeric(value);

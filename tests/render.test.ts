@@ -88,10 +88,15 @@ test("unlocked alerts require an unoccupied online car, cancel on lock or discon
 });
 
 test("navigation is opt-in, drops coordinates, and yields to charging and offline state", () => {
+  vi.useFakeTimers();
   const { fleet, send } = setup(true);
   send("state", "driving");
   send("active_route", '{"destination":"Home","latitude":22,"minutes_to_arrival":12.1}');
-  expect(fleet.car?.route).toEqual({ destination: "Home", minutes: 13 });
+  expect(fleet.car?.route).toEqual({
+    destination: "Home",
+    minutes: 13,
+    at: Date.now() + 13 * 60000,
+  });
   expect(view(fleet, false, true).tray.tooltip).toContain("Home · 13 min");
   send("charging_state", "Charging");
   expect(focus(fleet.car!)).toBe("Charging");

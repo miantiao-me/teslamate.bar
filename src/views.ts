@@ -47,12 +47,13 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string)
   }
   const info = describe(fleet, car, t, state);
   const model = display(info, ui);
-  const { data, cached, alert, charging, climate, route, mode, trayIcon, brief, status } = info;
-  const label = route ? info.routeDistance : charging ? info.limit : info.temp;
+  const { charge, data, cached, alert, charging, climate, route, mode, trayIcon, brief, status } =
+    info;
+  const label = route ? info.routeDistance : charging ? charge.limit : info.temp;
   const secondary = route
     ? join(info.arrival, info.routeEnergy && t("Arrive at ", "到达 ") + info.routeEnergy)
     : charging
-      ? join(info.power, info.finish)
+      ? join(charge.power, charge.finish)
       : climate
         ? units(data.outside_temp, "°C")
         : brief;
@@ -93,7 +94,7 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string)
       row(
         text(info.title, 16, "#ffffff", 600),
         space(),
-        text(!cached && !alert && charging && info.timeLeft ? brief : status, 13, notchColor),
+        text(!cached && !alert && charging && charge.timeLeft ? brief : status, 13, notchColor),
       ),
       !!(amount || label || secondary) &&
         row(text(join(amount, label), 12, "#babdc3"), space(), text(secondary, 12, "#babdc3")),
@@ -112,7 +113,7 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string)
         info.title,
         status,
         brief,
-        info.finish,
+        charge.finish,
         info.routeDistance && info.arrival ? info.routeDistance : "",
       ),
     },

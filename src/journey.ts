@@ -1,45 +1,25 @@
-import { numeric, clock, join, type Translate } from "./format.ts";
+import { numeric, percentage, clock, join, type Translate } from "./format.ts";
 import type { Car, Values } from "./fleet.ts";
 
-type Point = { at: number; level?: number; km?: number };
-export type Session = Point & { kind: "drive" | "park" };
+type Baseline = { at: number; level?: number; km: number };
+export type Session = ({ kind: "drive" } & Baseline) | { kind: "park"; at: number; level: number };
 export type Trip = { ended: number; minutes: number; km: number; change?: number };
 
-function point(data: Values, at: number): Point {
-  const level = numeric(data.battery_level);
+function tripSince(start: Baseline, data: Values, now: number): Trip | undefined {
+  const km = numeric(data.odometer);
+  if (km === undefined || now < start.at) return;
+  const distance = Math.round((km - start.km) * 10) / 10;
+  if (distance <= 0) return;
+  const level = percentage(data.battery_level);
   return {
-    at,
-    level: level !== undefined && level >= 0 && level <= 100 ? level : undefined,
-    km: numeric(data.odometer),
+    ended: now,
+    minutes: Math.max(1, Math.round((now - start.at) / 60000)),
+    km: distance,
+    change: start.level !== undefined && level !== undefined ? level - start.level : undefined,
   };
 }
 
-function changeSince(start: Point, end: Point) {
-  return start.level !== undefined && end.level !== undefined ? end.level - start.level : undefined;
-}
-
-function tripSince(start: Session, end: Point): Trip | undefined {
-  if (start.km === undefined || end.km === undefined || end.km <= start.km || end.at < start.at)
-    return;
-  return {
-    ended: end.at,
-    minutes: Math.max(1, Math.round((end.at - start.at) / 60000)),
-    km: Math.round((end.km - start.km) * 10) / 10,
-    change: changeSince(start, end),
-  };
-}
-
-function progress(car: Car, live: boolean) {
-  const start = car.session;
-  if (!start) return;
-  const end = point(car.data, live ? Date.now() : (car.lastSeen ?? start.at));
-  if (start.kind === "drive") return { driving: tripSince(start, end) };
-  return {
-    parked: { minutes: Math.floor((end.at - start.at) / 60000), change: changeSince(start, end) },
-  };
-}
-
-// Only a witnessed departure can start a trip. Never splice together two connections.
+// Only an observed departure starts a drive. Replays can interrupt, never start, a session.
 export function observe(
   car: Car,
   previousState: string | undefined,
@@ -48,6 +28,7 @@ export function observe(
 ) {
   const { data, session } = car;
   const { state } = data;
+  if (previousState === "driving" && state !== "driving") car.route = undefined;
   if (data.healthy === "false" || data.service_mode === "true") {
     car.session = undefined;
     return;
@@ -57,64 +38,30 @@ export function observe(
     return;
   }
   if (state === "driving") {
-    if (previousState !== state) {
-      car.session =
-        previousState === "online" || previousState === "asleep" || previousState === "charging"
-          ? { kind: "drive", ...point(data, now) }
-          : undefined;
-    }
+    if (previousState === state) return;
+    const km = numeric(data.odometer);
+    const departing =
+      previousState === "online" || previousState === "asleep" || previousState === "charging";
+    car.session =
+      departing && km !== undefined
+        ? { kind: "drive", at: now, km, level: percentage(data.battery_level) }
+        : undefined;
     return;
   }
   const parked = state === "online" || state === "asleep";
-  if (session?.kind === "drive" && (parked || state === "charging")) {
-    const trip = tripSince(session, point(data, now));
-    if (trip && trip.km > 0) car.lastTrip = trip;
-  }
+  if (session?.kind === "drive" && (parked || state === "charging"))
+    car.lastTrip = tripSince(session, data, now) ?? car.lastTrip;
   if (!parked || data.charging_state === "Charging") {
     car.session = undefined;
-    return;
-  }
-  if (session?.kind !== "park" || session.level === undefined) {
-    car.session = { kind: "park", ...point(data, now) };
-  }
-}
-
-export function readRoute(value: string) {
-  if (!value || value === "nil") return;
-  try {
-    const route = JSON.parse(value);
-    if (
-      typeof route?.destination === "string" &&
-      route.destination &&
-      Number.isFinite(route.minutes_to_arrival) &&
-      !route.error &&
-      route.minutes_to_arrival >= 0
-    )
-      return {
-        destination: route.destination as string,
-        minutes: Math.ceil(route.minutes_to_arrival),
-        km:
-          Number.isFinite(route.miles_to_arrival) && route.miles_to_arrival >= 0
-            ? Math.round(route.miles_to_arrival * 1.609344 * 10) / 10
-            : undefined,
-        energy:
-          Number.isFinite(route.energy_at_arrival) &&
-          route.energy_at_arrival >= 0 &&
-          route.energy_at_arrival <= 100
-            ? Math.round(route.energy_at_arrival)
-            : undefined,
-        delay:
-          Number.isFinite(route.traffic_minutes_delay) && route.traffic_minutes_delay > 0
-            ? Math.ceil(route.traffic_minutes_delay)
-            : undefined,
-      };
-  } catch {
-    /* A malformed route clears the previous destination. */
+  } else if (session?.kind !== "park") {
+    const level = percentage(data.battery_level);
+    car.session = level === undefined ? undefined : { kind: "park", at: now, level };
   }
 }
 
-export function travel(car: Car, live: boolean, t: Translate) {
-  const current = progress(car, live);
+export function travel(car: Car, now: number, t: Translate) {
+  const { session, lastTrip: last, data } = car;
+  const driving = session?.kind === "drive" && tripSince(session, data, now);
   const delta = (value?: number) =>
     value === undefined ? "" : (value > 0 ? "+" : value < 0 ? "−" : "") + Math.abs(value) + "%";
   const duration = (minutes: number) =>
@@ -125,14 +72,16 @@ export function travel(car: Car, live: boolean, t: Translate) {
         (minutes % 60 ? " " + (minutes % 60) + t(" min", " 分钟") : "");
   const tripText = (trip: Trip) =>
     join(trip.km + " km", duration(trip.minutes), delta(trip.change));
-  const park = current?.parked;
-  const parked =
-    park && park.change !== undefined && (park.minutes >= 1 || park.change !== 0)
-      ? { duration: duration(park.minutes), change: delta(park.change) }
-      : undefined;
-  const last = car.lastTrip;
+  const level = percentage(data.battery_level);
+  let parked;
+  if (session?.kind === "park" && level !== undefined) {
+    const minutes = Math.max(0, Math.floor((now - session.at) / 60000));
+    const change = level - session.level;
+    if (minutes || change)
+      parked = { duration: duration(minutes), change: delta(change), changed: change !== 0 };
+  }
   return {
-    driving: current?.driving ? tripText(current.driving) : "",
+    driving: driving ? tripText(driving) : "",
     parked,
     last: last && { time: clock(last.ended), text: tripText(last) },
   };

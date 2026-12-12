@@ -3,16 +3,17 @@ import { h, image, row, space, widgetIcon, type Display } from "./ui.ts";
 
 export function widgets({ ui, info, src, cell, accent, statusColor }: Display) {
   const { bg, fg, muted, t, line } = ui;
-  const { title, value, status, brief, charging, showingRange, rangeName } = info;
+  const { charge, title, value, status, brief, charging, showingRange, rangeName } = info;
   const level = (size: number) => row(!!cell && image(cell, 24, 11), line(value, size, fg, 600));
   const reading = (size: number) =>
     !!value &&
     h("Column", { gap: 3 }, line(value, size, fg, 600), showingRange && line(rangeName, 12, muted));
-  const statusRow = row(
-    line(status, 13, statusColor, 500),
-    space(),
-    !!brief && brief !== status && line(brief, 12, muted),
-  );
+  const statusRow = (detail: string) =>
+    row(
+      line(status, 13, statusColor, 500),
+      space(),
+      !!detail && detail !== status && line(detail, 12, muted),
+    );
 
   const lock = info.liveLock;
   const small = h(
@@ -31,7 +32,7 @@ export function widgets({ ui, info, src, cell, accent, statusColor }: Display) {
 
   const caption =
     info.routeDistance ||
-    (showingRange ? rangeName : charging && info.limit ? info.limit : info.distance);
+    (showingRange ? rangeName : charging && charge.limit ? charge.limit : info.distance);
   const medium = h(
     "Column",
     { padding: 14, background: bg, gap: 3 },
@@ -48,20 +49,19 @@ export function widgets({ ui, info, src, cell, accent, statusColor }: Display) {
       !!src && image(src, 148, 86),
     ),
     space(),
-    statusRow,
+    statusRow(brief),
   );
 
   const metric = (label: string, content: string, alignItems: "start" | "end") =>
     !!content &&
     h("Column", { gap: 3, alignItems }, line(label, 12, muted), line(content, 16, fg, 600));
-  const left =
-    info.route && info.routeDistance
-      ? metric(t("Remaining", "剩余路程"), info.routeDistance, "start")
-      : info.trip.parked && info.trip.parked.change !== "0%"
-        ? metric(t("While parked", "停车期间"), info.trip.parked.change, "start")
-        : charging
-          ? metric(info.limit || t("Power", "充电功率"), info.power, "start")
-          : metric(t("Interior", "车内温度"), info.temp, "start");
+  const left = info.routeDistance
+    ? metric(t("Remaining", "剩余路程"), info.routeDistance, "start")
+    : info.trip.parked?.changed
+      ? metric(t("While parked", "停车期间"), info.trip.parked.change, "start")
+      : charging
+        ? metric(charge.limit || t("Power", "充电功率"), charge.power, "start")
+        : metric(t("Interior", "车内温度"), info.temp, "start");
   const right = info.routeEnergy
     ? metric(t("Battery at arrival", "预计到达电量"), info.routeEnergy, "end")
     : charging
@@ -82,13 +82,7 @@ export function widgets({ ui, info, src, cell, accent, statusColor }: Display) {
     h(
       "Column",
       { height: 88, gap: 7 },
-      info.finish
-        ? row(
-            line(status, 13, statusColor, 500),
-            space(),
-            line(join(info.finish, brief), 12, muted),
-          )
-        : statusRow,
+      statusRow(join(charge.finish, brief)),
       progress,
       space(),
       !!(left || right) && row(left, space(), right),

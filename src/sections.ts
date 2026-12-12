@@ -7,20 +7,17 @@ import { h, icon, image, row, space, type Theme } from "./ui.ts";
 
 export function sections(info: Vehicle, ui: Theme, selected: Tab | undefined, accent: string) {
   const { zh, t, line, pair, fg, muted, orange } = ui;
-  const { data, locks, charging, limit, soc, lowPressure, tireValue } = info;
+  const { data, locks, charging, charge, soc, lowPressure, tireValue } = info;
   const sentry = toggle(data.sentry_mode, t("On", "开启"), t("Off", "关闭"));
   const climateState = toggle(data.is_climate_on, t("On", "开启"), t("Off", "关闭"));
   const outside = units(data.outside_temp, "°C");
   const { open: opened, closed } = openings(data, zh);
   const { trip, route } = info;
-  const port =
-    data.charge_port_door_open === "true" && data.plugged_in === "false"
-      ? t("Charge port open", "充电口已打开")
-      : "";
+  const { limit, added } = charge;
   const tabs: [Tab, Parameters<typeof icon>[0], string][] = [];
   if (locks || sentry || opened.length || closed.length)
     tabs.push(["vehicle", info.lockIcon ?? "car-line", t("Vehicle", "车辆")]);
-  if (info.chargeHeading || limit || info.added || port || info.usableLevel)
+  if (charge.heading || limit || added || charge.port || charge.detail)
     tabs.push(["charge", "flashlight-fill", t("Charging", "充电")]);
   if (climateState || info.temp || outside || info.climate)
     tabs.push(["climate", "fan", t("Climate", "空调")]);
@@ -62,11 +59,7 @@ export function sections(info: Vehicle, ui: Theme, selected: Tab | undefined, ac
       ];
     }
     if (tab === "charge") {
-      const heading =
-        port ||
-        (info.chargeHeading === info.normal
-          ? toggle(data.plugged_in, t("Plugged in", "已连接充电枪"), t("Unplugged", "未连接充电枪"))
-          : info.chargeHeading);
+      const heading = info.chargeHeading;
       return [
         !!(heading || limit) &&
           row(
@@ -77,21 +70,12 @@ export function sections(info: Vehicle, ui: Theme, selected: Tab | undefined, ac
         soc !== undefined &&
           image(chargeBar(soc, numeric(data.charge_limit_soc), accent, fg), 316, 12),
         charging
-          ? pair(t("Power", "充电功率"), info.supply)
+          ? pair(t("Power", "充电功率"), charge.supply)
           : !info.showingRange && pair(info.rangeName, info.distance),
-        charging && (info.request || info.maxCurrent)
-          ? pair(
-              info.request && info.maxCurrent
-                ? t("Requested / maximum", "请求 / 最大电流")
-                : info.request
-                  ? t("Requested current", "请求电流")
-                  : t("Max current", "最大电流"),
-              [info.request, info.maxCurrent].filter(Boolean).join(" / "),
-            )
-          : pair(t("Usable battery", "可用电量"), info.usableLevel),
+        pair(charge.detailLabel, charge.detail),
         pair(
           charging || info.done ? t("Energy added", "充入电量") : t("Last charge", "上次充电"),
-          info.added,
+          added,
         ),
       ];
     }

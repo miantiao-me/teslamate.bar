@@ -33,13 +33,41 @@ var positions = [
 	"passenger_front",
 	"passenger_rear"
 ];
+var groups = {
+	doors_open: positions.map((p) => `${p}_door_open`),
+	windows_open: positions.map((p) => `${p}_window_open`)
+};
+var individual = [...groups.doors_open, ...groups.windows_open];
 var openingFields = [
-	...positions.map((p) => `${p}_door_open`),
-	...positions.map((p) => `${p}_window_open`),
+	...individual,
 	"sun_roof_state",
-	"sun_roof_percent_open",
-	"charge_port_door_open"
+	"sun_roof_percent_open"
 ];
+var sensors = [
+	...individual,
+	"frunk_open",
+	"trunk_open",
+	"doors_open",
+	"windows_open"
+];
+var openingTopics = /* @__PURE__ */ new Set([
+	...sensors,
+	"sun_roof_state",
+	"sun_roof_percent_open"
+]);
+var isOpeningField = (key) => openingTopics.has(key);
+function groupReading(data, key) {
+	const parts = groups[key];
+	if (parts.some((field) => data[field] === "true")) return "true";
+	if (parts.every((field) => data[field] === "false")) return "false";
+}
+function roofOpen(data) {
+	return data.sun_roof_state !== "closed" && (Number(data.sun_roof_percent_open) > 0 || [
+		"open",
+		"vented",
+		"vent"
+	].includes(data.sun_roof_state ?? ""));
+}
 function openings(data, zh) {
 	const positionsText = zh ? [
 		"驾驶侧前",
@@ -54,27 +82,22 @@ function openings(data, zh) {
 	];
 	const open = [];
 	const closed = [];
-	for (const kind of ["door", "window"]) {
-		const group = kind === "door" ? zh ? "车门" : "Doors" : zh ? "车窗" : "Windows";
-		const suffix = kind === "door" ? zh ? "门" : " door" : zh ? "窗" : " window";
-		const parts = positions.map((p) => data[`${p}_${kind}_open`]);
-		const aggregate = data[`${kind}s_open`];
-		if (parts.includes("true")) parts.forEach((state, i) => {
-			if (state === "true") open.push(positionsText[i] + suffix);
+	for (const key of ["doors_open", "windows_open"]) {
+		const group = key === "doors_open" ? zh ? "车门" : "Doors" : zh ? "车窗" : "Windows";
+		const suffix = key === "doors_open" ? zh ? "门" : " door" : zh ? "窗" : " window";
+		const reading = groupReading(data, key);
+		if (reading === "true") groups[key].forEach((field, i) => {
+			if (data[field] === "true") open.push(positionsText[i] + suffix);
 		});
-		else if (aggregate === "true") open.push(group);
-		else if (aggregate === "false" || parts.every((value) => value === "false")) closed.push(group);
+		else if (data[key] === "true") open.push(group);
+		else if (data[key] === "false" || reading === "false") closed.push(group);
 	}
 	for (const [key, name] of [["frunk_open", zh ? "前备厢" : "Frunk"], ["trunk_open", zh ? "后备厢" : "Trunk"]]) {
 		if (data[key] === "true") open.push(name);
 		if (data[key] === "false") closed.push(name);
 	}
 	const roof = Number(data.sun_roof_percent_open);
-	if (data.sun_roof_state !== "closed" && (roof > 0 || [
-		"open",
-		"vented",
-		"vent"
-	].includes(data.sun_roof_state ?? ""))) open.push((zh ? "天窗" : "Sunroof") + (roof > 0 && roof <= 100 ? " " + roof + "%" : ""));
+	if (roofOpen(data)) open.push((zh ? "天窗" : "Sunroof") + (roof > 0 && roof <= 100 ? " " + roof + "%" : ""));
 	return {
 		open,
 		closed
@@ -82,7 +105,7 @@ function openings(data, zh) {
 }
 function unattendedOpen(data) {
 	if (data.is_user_present !== "false" || data.service_mode === "true" || data.state !== "online" && data.state !== "charging") return false;
-	return openings(data, false).open.length > 0;
+	return roofOpen(data) || sensors.some((key) => data[key] === "true");
 }
 // src/snapshot.ts
 var savedFields = [
@@ -110,15 +133,15 @@ var savedFields = [
 	"tpms_pressure_rr"
 ];
 function readings(car) {
-	return {
+	return car.previous ? {
 		...car.previous,
 		...car.data
-	};
+	} : car.data;
 }
 function snapshot(values) {
 	const result = {};
 	for (const key of savedFields) {
-		const value = values[key];
+		const value = values[key] ?? (key === "doors_open" || key === "windows_open" ? groupReading(values, key) : void 0);
 		if (typeof value === "string" && value.length > 0) result[key] = value;
 	}
 	return result;
@@ -149,11 +172,12 @@ async function restore(fleet, broker, username) {
 		if (saved?.source === source && Array.isArray(saved.cars)) for (const entry of saved.cars) {
 			if (!/^\d+$/.test(entry?.id) || !entry.values) continue;
 			const previous = snapshot(entry.values);
-			if (Object.keys(previous).length) fleet.cars.set(entry.id, {
+			const lastTrip = savedTrip(entry.lastTrip);
+			if (lastTrip || Object.keys(previous).length) fleet.cars.set(entry.id, {
 				id: entry.id,
 				data: {},
 				previous,
-				lastTrip: savedTrip(entry.lastTrip)
+				lastTrip
 			});
 		}
 	} catch {}
@@ -162,7 +186,7 @@ async function restore(fleet, broker, username) {
 			id: car.id,
 			values: snapshot(readings(car)),
 			lastTrip: car.lastTrip
-		})).filter((car) => Object.keys(car.values).length);
+		})).filter((car) => car.lastTrip || Object.keys(car.values).length);
 		const next = JSON.stringify({
 			source,
 			cars
@@ -326,6 +350,10 @@ var join = (...parts) => parts.filter(Boolean).join(" · ");
 function numeric(value) {
 	return value?.trim() && Number.isFinite(+value) ? +value : void 0;
 }
+function percentage(value) {
+	const level = numeric(value);
+	return level !== void 0 && level >= 0 && level <= 100 ? level : void 0;
+}
 function units(value, suffix, round = false) {
 	const n = numeric(value);
 	return n === void 0 ? "" : (round ? Math.round(n) : n) + suffix;
@@ -340,39 +368,23 @@ function clock(at) {
 	return date.toDateString() === (/* @__PURE__ */ new Date()).toDateString() ? time : date.getMonth() + 1 + "/" + date.getDate() + " " + time;
 }
 // src/journey.ts
-function point(data, at) {
-	const level = numeric(data.battery_level);
+function tripSince(start, data, now) {
+	const km = numeric(data.odometer);
+	if (km === void 0 || now < start.at) return;
+	const distance = Math.round((km - start.km) * 10) / 10;
+	if (distance <= 0) return;
+	const level = percentage(data.battery_level);
 	return {
-		at,
-		level: level !== void 0 && level >= 0 && level <= 100 ? level : void 0,
-		km: numeric(data.odometer)
+		ended: now,
+		minutes: Math.max(1, Math.round((now - start.at) / 6e4)),
+		km: distance,
+		change: start.level !== void 0 && level !== void 0 ? level - start.level : void 0
 	};
-}
-function changeSince(start, end) {
-	return start.level !== void 0 && end.level !== void 0 ? end.level - start.level : void 0;
-}
-function tripSince(start, end) {
-	if (start.km === void 0 || end.km === void 0 || end.km <= start.km || end.at < start.at) return;
-	return {
-		ended: end.at,
-		minutes: Math.max(1, Math.round((end.at - start.at) / 6e4)),
-		km: Math.round((end.km - start.km) * 10) / 10,
-		change: changeSince(start, end)
-	};
-}
-function progress(car, live) {
-	const start = car.session;
-	if (!start) return;
-	const end = point(car.data, live ? Date.now() : car.lastSeen ?? start.at);
-	if (start.kind === "drive") return { driving: tripSince(start, end) };
-	return { parked: {
-		minutes: Math.floor((end.at - start.at) / 6e4),
-		change: changeSince(start, end)
-	} };
 }
 function observe(car, previousState, now, retained) {
 	const { data, session } = car;
 	const { state } = data;
+	if (previousState === "driving" && state !== "driving") car.route = void 0;
 	if (data.healthy === "false" || data.service_mode === "true") {
 		car.session = void 0;
 		return;
@@ -382,58 +394,115 @@ function observe(car, previousState, now, retained) {
 		return;
 	}
 	if (state === "driving") {
-		if (previousState !== state) car.session = previousState === "online" || previousState === "asleep" || previousState === "charging" ? {
+		if (previousState === state) return;
+		const km = numeric(data.odometer);
+		car.session = (previousState === "online" || previousState === "asleep" || previousState === "charging") && km !== void 0 ? {
 			kind: "drive",
-			...point(data, now)
+			at: now,
+			km,
+			level: percentage(data.battery_level)
 		} : void 0;
 		return;
 	}
 	const parked = state === "online" || state === "asleep";
-	if (session?.kind === "drive" && (parked || state === "charging")) {
-		const trip = tripSince(session, point(data, now));
-		if (trip && trip.km > 0) car.lastTrip = trip;
-	}
-	if (!parked || data.charging_state === "Charging") {
-		car.session = void 0;
-		return;
-	}
-	if (session?.kind !== "park" || session.level === void 0) car.session = {
-		kind: "park",
-		...point(data, now)
-	};
-}
-function readRoute(value) {
-	if (!value || value === "nil") return;
-	try {
-		const route = JSON.parse(value);
-		if (typeof route?.destination === "string" && route.destination && Number.isFinite(route.minutes_to_arrival) && !route.error && route.minutes_to_arrival >= 0) return {
-			destination: route.destination,
-			minutes: Math.ceil(route.minutes_to_arrival),
-			km: Number.isFinite(route.miles_to_arrival) && route.miles_to_arrival >= 0 ? Math.round(route.miles_to_arrival * 1.609344 * 10) / 10 : void 0,
-			energy: Number.isFinite(route.energy_at_arrival) && route.energy_at_arrival >= 0 && route.energy_at_arrival <= 100 ? Math.round(route.energy_at_arrival) : void 0,
-			delay: Number.isFinite(route.traffic_minutes_delay) && route.traffic_minutes_delay > 0 ? Math.ceil(route.traffic_minutes_delay) : void 0
+	if (session?.kind === "drive" && (parked || state === "charging")) car.lastTrip = tripSince(session, data, now) ?? car.lastTrip;
+	if (!parked || data.charging_state === "Charging") car.session = void 0;
+	else if (session?.kind !== "park") {
+		const level = percentage(data.battery_level);
+		car.session = level === void 0 ? void 0 : {
+			kind: "park",
+			at: now,
+			level
 		};
-	} catch {}
+	}
 }
-function travel(car, live, t) {
-	const current = progress(car, live);
+function travel(car, now, t) {
+	const { session, lastTrip: last, data } = car;
+	const driving = session?.kind === "drive" && tripSince(session, data, now);
 	const delta = (value) => value === void 0 ? "" : (value > 0 ? "+" : value < 0 ? "−" : "") + Math.abs(value) + "%";
 	const duration = (minutes) => minutes < 60 ? minutes + t(" min", " 分钟") : Math.floor(minutes / 60) + t(" h", " 小时") + (minutes % 60 ? " " + minutes % 60 + t(" min", " 分钟") : "");
 	const tripText = (trip) => join(trip.km + " km", duration(trip.minutes), delta(trip.change));
-	const park = current?.parked;
-	const parked = park && park.change !== void 0 && (park.minutes >= 1 || park.change !== 0) ? {
-		duration: duration(park.minutes),
-		change: delta(park.change)
-	} : void 0;
-	const last = car.lastTrip;
+	const level = percentage(data.battery_level);
+	let parked;
+	if (session?.kind === "park" && level !== void 0) {
+		const minutes = Math.max(0, Math.floor((now - session.at) / 6e4));
+		const change = level - session.level;
+		if (minutes || change) parked = {
+			duration: duration(minutes),
+			change: delta(change),
+			changed: change !== 0
+		};
+	}
 	return {
-		driving: current?.driving ? tripText(current.driving) : "",
+		driving: driving ? tripText(driving) : "",
 		parked,
 		last: last && {
 			time: clock(last.ended),
 			text: tripText(last)
 		}
 	};
+}
+// src/estimates.ts
+function estimate(minutes, now) {
+	const rounded = Math.ceil(minutes);
+	return {
+		minutes: rounded,
+		at: now + rounded * 6e4
+	};
+}
+function chargeEstimate(value, now) {
+	const hours = numeric(value);
+	return hours !== void 0 && hours > 0 ? estimate(hours * 60, now) : void 0;
+}
+function nonnegative(value) {
+	return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+function readRoute(value, now) {
+	if (!value || value === "nil") return;
+	try {
+		const route = JSON.parse(value);
+		if (typeof route?.destination === "string" && route.destination && nonnegative(route.minutes_to_arrival) && !route.error) return {
+			destination: route.destination,
+			...estimate(route.minutes_to_arrival, now),
+			km: nonnegative(route.miles_to_arrival) ? Math.round(route.miles_to_arrival * 1.609344 * 10) / 10 : void 0,
+			energy: nonnegative(route.energy_at_arrival) && route.energy_at_arrival <= 100 ? Math.round(route.energy_at_arrival) : void 0,
+			delay: nonnegative(route.traffic_minutes_delay) && route.traffic_minutes_delay > 0 ? Math.ceil(route.traffic_minutes_delay) : void 0
+		};
+	} catch {}
+}
+// src/alerts.ts
+function unattended(data) {
+	return data.locked === "false" && data.is_user_present === "false" && data.state === "online" && data.service_mode !== "true";
+}
+function cancel(car, kind) {
+	const timer = car.reminders?.[kind];
+	if (timer === void 0) return;
+	if (timer !== "sent") clearTimeout(timer);
+	delete car.reminders?.[kind];
+}
+function clearReminders(car) {
+	cancel(car, "unlocked");
+	cancel(car, "open");
+}
+function updateAlerts(car, key, prior, retained, attention, alert) {
+	const { data } = car;
+	if (data.healthy === "false") return clearReminders(car);
+	function reminder(kind, active, relevant) {
+		if (!active) return cancel(car, kind);
+		if (retained || !relevant || car.reminders?.[kind] !== void 0) return;
+		const reminders = car.reminders ??= {};
+		reminders[kind] = setTimeout(() => {
+			reminders[kind] = "sent";
+			alert(car, kind);
+		}, 12e4);
+	}
+	const presence = key === "is_user_present" || key === "state";
+	reminder("unlocked", unattended(data), presence || key === "locked");
+	if (attention) reminder("open", unattendedOpen(data), presence || isOpeningField(key));
+	if (retained) return;
+	const state = data.charging_state;
+	if (key === "charging_state" && prior === "Charging" && (state === "Complete" || state === "NoPower")) alert(car, state);
+	if (attention && data.service_mode !== "true" && key.startsWith("tpms_soft_warning_") && prior === "false" && data[key] === "true") alert(car, "tire");
 }
 // src/appearance.ts
 function key(value = "") {
@@ -592,6 +661,7 @@ function rim(value) {
 var fields = [
 	...savedFields,
 	...openingFields,
+	"charge_port_door_open",
 	"charger_phases",
 	"charge_current_request",
 	"charge_current_request_max",
@@ -608,7 +678,6 @@ var fields = [
 	"charger_actual_current",
 	"charger_voltage",
 	"charger_power",
-	"time_to_full_charge",
 	"is_climate_on",
 	"is_preconditioning",
 	"tpms_soft_warning_fl",
@@ -620,38 +689,24 @@ var fields = [
 	"download_perc",
 	"install_perc"
 ];
-function carName(car) {
-	const data = readings(car);
+function carName(car, data = readings(car)) {
 	return data.display_name || vehicleModel(data.model) || data.model || "Tesla #" + car.id;
 }
 function inProgress(value) {
 	return Number(value) > 0 && Number(value) < 100;
 }
-function update(d) {
-	if (d.state === "updating" || d.update_available === "true" && inProgress(d.install_perc)) return "install";
-	if (d.update_available === "true" && inProgress(d.download_perc)) return "download";
-}
-function recent(car) {
-	return car.lastSeen !== void 0 && Date.now() - car.lastSeen < 3e5;
+function liveUntil(car) {
+	return car.lastSeen === void 0 ? 0 : car.lastSeen + 3e5;
 }
 function focus(car) {
 	const d = car.data;
 	if (d.state === "asleep" || d.state === "offline" || d.healthy === "false") return;
 	if (d.plugged_in !== "false" && (d.charging_state === "NoPower" || d.charging_state === "Charging")) return d.charging_state;
-	const mode = update(d);
-	if (mode) return mode;
+	if (d.state === "updating" || d.update_available === "true" && inProgress(d.install_perc)) return "install";
+	if (d.update_available === "true" && inProgress(d.download_perc)) return "download";
 	if (d.state === "driving" && car.route) return "navigation";
 	if (d.is_preconditioning === "true") return "climate";
 	if (d.charging_state === "Complete" && d.plugged_in !== "false") return "Complete";
-}
-function unattended(d) {
-	return d.locked === "false" && d.is_user_present === "false" && d.state === "online" && d.service_mode !== "true";
-}
-function cancelReminder(car, key) {
-	const timer = car.reminders?.[key];
-	if (timer === void 0) return;
-	if (timer !== "sent") clearTimeout(timer);
-	delete car.reminders?.[key];
 }
 function clearChangedAppearance(car, value) {
 	const old = car.data.model ?? car.previous?.model;
@@ -673,7 +728,7 @@ var Fleet = class {
 	range = false;
 	prefix;
 	topics;
-	filters = new Set(fields);
+	filters = /* @__PURE__ */ new Set([...fields, "time_to_full_charge"]);
 	accepts(key) {
 		return this.filters.has(key);
 	}
@@ -696,11 +751,9 @@ var Fleet = class {
 		this.state = state;
 		if (state === "connected") this.connectedAt = Date.now();
 		for (const car of this.cars.values()) {
-			cancelReminder(car, "unlocked");
-			cancelReminder(car, "open");
+			clearReminders(car);
 			car.session = void 0;
-			car.arrivalAt = void 0;
-			car.completionAt = void 0;
+			car.chargeEta = void 0;
 			car.lastSeen = void 0;
 			car.activity = void 0;
 			car.route = void 0;
@@ -710,62 +763,113 @@ var Fleet = class {
 			}
 		}
 	}
-	reminder(car, kind, active, live) {
-		if (!active || car.data.healthy === "false" || car.data.service_mode === "true") return cancelReminder(car, kind);
-		if (!live || car.reminders?.[kind] !== void 0) return;
-		const reminders = car.reminders ??= {};
-		reminders[kind] = setTimeout(() => {
-			reminders[kind] = "sent";
-			this.alert(car, kind);
-		}, 12e4);
-	}
 	receive(topic, value, retained) {
 		if (!topic.startsWith(this.prefix)) return;
 		const parts = topic.slice(this.prefix.length).split("/");
 		const [id, key] = parts;
 		if (parts.length !== 2 || !/^\d+$/.test(id) || !this.accepts(key)) return;
-		const car = this.cars.get(id) ?? {
-			id,
-			data: {}
-		};
-		this.cars.set(id, car);
-		const d = car.data;
-		const prior = d.charging_state;
-		const previousState = d.state;
+		let car = this.cars.get(id);
+		if (!car) {
+			car = {
+				id,
+				data: {}
+			};
+			this.cars.set(id, car);
+		}
+		const { data } = car;
+		const previousState = data.state;
 		const now = Date.now();
-		const tireWarning = this.options.attention && key !== "active_route" && key.startsWith("tpms_soft_warning_") && value === "true" && d[key] === "false";
-		if (key === "active_route") {
-			car.route = readRoute(value);
-			car.arrivalAt = car.route && now + car.route.minutes * 6e4;
-		} else {
+		if (key === "active_route") car.route = readRoute(value, now);
+		else if (key === "time_to_full_charge") car.chargeEta = chargeEstimate(value, now);
+		else {
+			const prior = data[key];
 			if (key === "model") clearChangedAppearance(car, value);
 			delete car.previous?.[key];
-			if (value === "" || value === "nil") delete d[key];
-			else d[key] = value;
-		}
-		if (key === "time_to_full_charge") {
-			const hours = numeric(d.time_to_full_charge);
-			car.completionAt = hours && hours > 0 ? now + Math.ceil(hours * 60) * 6e4 : void 0;
-		}
-		const presence = key === "is_user_present" || key === "state";
-		this.reminder(car, "unlocked", unattended(d), !retained && (presence || key === "locked"));
-		if (this.options.attention) {
-			this.reminder(car, "open", unattendedOpen(d), !retained && (presence || key !== "charge_port_door_open" && key.endsWith("_open") || key === "sun_roof_state"));
-			if (!retained && tireWarning && d.healthy !== "false" && d.service_mode !== "true") this.alert(car, "tire");
+			if (value === "" || value === "nil") delete data[key];
+			else data[key] = value;
+			if (car.previous) {
+				for (const group of ["doors_open", "windows_open"]) if (car.previous[group] && groupReading(data, group)) delete car.previous[group];
+			}
+			if (key === "charging_state" && prior === "Charging" && value !== "Charging" || key === "plugged_in" && value === "false") car.chargeEta = void 0;
+			updateAlerts(car, key, prior, retained, !!this.options.attention, this.alert);
 		}
 		observe(car, previousState, now, retained);
+		const kind = focus(car);
+		if (car.activity?.kind !== kind) car.activity = void 0;
 		if (retained) return;
 		car.lastSeen = now;
-		const kind = focus(car);
-		if (kind !== car.activity?.kind) car.activity = kind && (kind !== "Complete" && kind !== "NoPower" || key === "charging_state") ? {
+		if (!kind || car.activity) return;
+		if ((kind === "Complete" || kind === "NoPower") && key !== "charging_state") return;
+		const duration = kind === "Complete" ? 3e4 : kind === "NoPower" ? 6e4 : 28799e3;
+		car.activity = {
 			id: id + "-" + kind + "-" + now,
 			kind,
-			expiresAt: now + (kind === "Complete" ? 3e4 : kind === "NoPower" ? 6e4 : 28799e3)
-		} : void 0;
-		if (d.healthy === "false") return;
-		if (key === "charging_state" && prior === "Charging" && (value === "Complete" || value === "NoPower")) this.alert(car, value);
+			expiresAt: now + duration
+		};
 	}
 };
+// src/charge.ts
+function describeCharge(data, active, estimate, now, live, t) {
+	const charging = active === "Charging";
+	const eta = charging && live && estimate && estimate.at > now ? estimate : void 0;
+	const timeLeft = eta ? t(eta.minutes + " min left", "剩余 " + eta.minutes + " 分钟") : "";
+	const connection = toggle(data.plugged_in, t("Plugged in", "已连接充电枪"), t("Unplugged", "未连接充电枪"));
+	const portOpen = data.charge_port_door_open === "true" && data.plugged_in === "false";
+	function phase() {
+		if (charging) return {
+			kind: "Charging",
+			heading: timeLeft || t("Charging", "充电中")
+		};
+		if (active === "Complete") return {
+			kind: active,
+			heading: t("Charge complete", "充电完成")
+		};
+		if (active === "NoPower") return {
+			kind: active,
+			heading: t("Check power supply", "请检查充电电源")
+		};
+		if (live && data.plugged_in === "true" && data.scheduled_charging_start_time) {
+			const start = Date.parse(data.scheduled_charging_start_time);
+			if (start > now) return {
+				kind: "scheduled",
+				heading: t("Scheduled for ", "预约充电 ") + clock(start)
+			};
+		}
+		if (data.charging_state === "Stopped") return {
+			kind: "stopped",
+			heading: t("Charging stopped", "充电已停止")
+		};
+		return {
+			kind: "idle",
+			heading: connection
+		};
+	}
+	const limit = units(data.charge_limit_soc, "%");
+	const power = units(data.charger_power, " kW");
+	const phases = data.charger_phases;
+	const request = units(data.charge_current_request, " A");
+	const maximum = units(data.charge_current_request_max, " A");
+	const usable = percentage(data.usable_battery_level);
+	const usableLevel = usable !== void 0 && usable !== percentage(data.battery_level) ? usable + "%" : "";
+	const showCurrent = charging && (request || maximum);
+	return {
+		...phase(),
+		connection,
+		port: portOpen ? t("Charge port open", "充电口已打开") : "",
+		timeLeft,
+		finish: eta ? clock(eta.at) : "",
+		limit: limit && (charging ? t("Target ", "充至 ") : t("Limit ", "上限 ")) + limit,
+		power,
+		added: units(data.charge_energy_added, " kWh"),
+		supply: join(power, units(data.charger_voltage, " V"), units(data.charger_actual_current, " A"), phases && [
+			"1",
+			"2",
+			"3"
+		].includes(phases) ? phases + t("-phase", " 相") : ""),
+		detailLabel: !showCurrent ? t("Usable battery", "可用电量") : request && maximum ? t("Requested / maximum", "请求 / 最大电流") : request ? t("Requested current", "请求电流") : t("Max current", "最大电流"),
+		detail: showCurrent ? [request, maximum].filter(Boolean).join(" / ") : usableLevel
+	};
+}
 // src/summary.ts
 var wheels = [
 	"fl",
@@ -775,7 +879,7 @@ var wheels = [
 ];
 function describe(fleet, car, t, connection) {
 	const data = readings(car);
-	const title = carName(car);
+	const title = carName(car, data);
 	const active = focus(car);
 	const soc = numeric(data.battery_level);
 	const estimate = car.data.est_battery_range_km ?? (car.data.rated_battery_range_km ? void 0 : data.est_battery_range_km);
@@ -784,7 +888,9 @@ function describe(fleet, car, t, connection) {
 	const rangeName = estimate ? t("Estimated range", "预计续航") : t("Rated range", "额定续航");
 	const showingRange = !!distance && (fleet.range || soc === void 0);
 	const value = showingRange ? distance : units(data.battery_level, "%");
-	const freshness = fleet.state !== "connected" ? "disconnected" : data.healthy === "false" ? "unhealthy" : recent(car) ? "live" : "last";
+	const now = Date.now();
+	const expires = liveUntil(car);
+	const freshness = fleet.state !== "connected" ? "disconnected" : data.healthy === "false" ? "unhealthy" : now < expires ? "live" : "last";
 	const cached = freshness !== "live";
 	const partial = !!car.previous && Object.keys(car.previous).some((key) => ![
 		"display_name",
@@ -810,23 +916,18 @@ function describe(fleet, car, t, connection) {
 		tab: "vehicle",
 		label: openingWarning
 	} : void 0;
-	const charging = active === "Charging";
-	const done = active === "Complete";
+	const charge = describeCharge(data, active, car.chargeEta, now, !cached, t);
+	const charging = charge.kind === "Charging";
+	const done = charge.kind === "Complete";
+	const scheduled = charge.kind === "scheduled";
 	const climate = active === "climate";
-	const mode = cached || sleeping ? void 0 : update(data);
-	const hours = numeric(data.time_to_full_charge);
+	const mode = !cached && (active === "install" || active === "download") ? active : void 0;
 	const duration = (n) => n + t(" min", " 分钟");
-	const eta = !cached && hours !== void 0 && hours > 0 ? duration(Math.ceil(hours * 60)) : "";
-	const timeLeft = eta && t(eta + " left", "剩余 " + eta);
-	const finish = charging && timeLeft && car.completionAt && car.completionAt > Date.now() ? clock(car.completionAt) : "";
-	const start = Date.parse(data.scheduled_charging_start_time ?? "");
-	const scheduled = !cached && !charging && !done && active !== "NoPower" && data.plugged_in === "true" && start > Date.now() ? clock(start) : "";
-	const chargeHeading = active === "NoPower" ? t("Check power supply", "请检查充电电源") : charging ? timeLeft || t("Charging", "充电中") : done ? t("Charge complete", "充电完成") : scheduled ? t("Scheduled for ", "预约充电 ") + scheduled : data.charging_state === "Stopped" ? t("Charging stopped", "充电已停止") : toggle(data.plugged_in, t("Plugged in", "已连接充电枪"), t("Unplugged", "未连接充电枪"));
 	const route = !cached && active === "navigation" ? car.route : void 0;
-	const arrival = route && car.arrivalAt && car.arrivalAt > Date.now() ? clock(car.arrivalAt) : "";
+	const arrival = route && route.at > now ? clock(route.at) : "";
 	const routeEnergy = route?.energy !== void 0 ? route.energy + "%" : "";
 	const routeDistance = route?.km !== void 0 ? route.km + " km" : "";
-	const trip = travel(car, !cached, t);
+	const trip = travel(car, Math.min(now, expires), t);
 	const place = !cached && data.state !== "driving" ? data.geofence ?? "" : "";
 	const software = mode === "install" ? t("Installing", "正在安装") + " " + units(data.install_perc, "%") : mode === "download" ? t("Downloading", "正在下载") + " " + units(data.download_perc, "%") : data.update_available === "true" ? t("Update available", "有可用更新") : "";
 	const vehicleState = {
@@ -844,10 +945,10 @@ function describe(fleet, car, t, connection) {
 		if (route) return route.destination + " · " + duration(route.minutes);
 		if (mode) return software;
 		if (data.service_mode === "true") return t("Service mode", "维修模式");
-		if (scheduled) return chargeHeading;
+		if (scheduled) return charge.heading;
 		if (climate) return t("Preconditioning", "正在预调温度");
-		if (done) return chargeHeading;
-		if (data.charging_state === "Stopped" && data.plugged_in === "true" && !sleeping) return chargeHeading;
+		if (done) return charge.heading;
+		if (charge.kind === "stopped" && data.plugged_in === "true" && !sleeping) return charge.heading;
 		return join(vehicleState[data.state ?? ""] ?? "", place);
 	}
 	const normal = summary();
@@ -865,28 +966,13 @@ function describe(fleet, car, t, connection) {
 	const lockState = toggle(data.locked, t("Locked", "已上锁"), t("Unlocked", "未上锁"));
 	const locks = car.previous?.locked && lockState ? t("Last known · ", "上次记录 · ") + lockState : lockState;
 	const temp = units(data.inside_temp, "°C");
-	const power = units(data.charger_power, " kW");
-	const added = units(data.charge_energy_added, " kWh");
-	const target = units(data.charge_limit_soc, "%");
-	const limit = target && (charging ? t("Target ", "充至 ") : t("Limit ", "上限 ")) + target;
 	const statusDetail = sleeping && data.since && !cached ? new Date(data.since).getTime() : NaN;
-	const elapsed = Math.max(0, Math.floor((Date.now() - statusDetail) / 6e4));
+	const elapsed = Math.max(0, Math.floor((now - statusDetail) / 6e4));
 	const since = !Number.isFinite(elapsed) ? "" : elapsed >= 1440 ? Math.floor(elapsed / 1440) + t(" d", " 天") : elapsed >= 60 ? Math.floor(elapsed / 60) + t(" h", " 小时") : duration(elapsed);
 	const footer = software && !mode ? join(software, data.update_version ?? "") : data.version?.split(" ")[0] ?? "";
 	const odometer = units(data.odometer, " km", true).replace(/\B(?=(\d{3})+\b)/g, ",");
-	const brief = charging && timeLeft ? timeLeft : route ? arrival || routeDistance : done ? added : climate ? temp : locks;
-	const timing = finish ? t("By ", "预计 ") + finish + t("", " 完成") : since;
-	const request = units(data.charge_current_request, " A");
-	const maxCurrent = units(data.charge_current_request_max, " A");
-	const phase = data.charger_phases;
-	const phases = phase && [
-		"1",
-		"2",
-		"3"
-	].includes(phase) ? phase + t("-phase", " 相") : "";
-	const supply = join(power, units(data.charger_voltage, " V"), units(data.charger_actual_current, " A"), phases);
-	const usable = numeric(data.usable_battery_level);
-	const usableLevel = usable !== void 0 && usable >= 0 && usable <= 100 && usable !== soc ? usable + "%" : "";
+	const brief = charging && charge.timeLeft ? charge.timeLeft : route ? arrival || routeDistance : done ? charge.added : climate ? temp : locks;
+	const timing = charge.finish ? t("By ", "预计 ") + charge.finish + t("", " 完成") : since;
 	return {
 		data,
 		title,
@@ -902,10 +988,9 @@ function describe(fleet, car, t, connection) {
 		done,
 		climate,
 		mode,
-		timeLeft,
-		chargeHeading,
+		charge,
+		chargeHeading: charge.port || (charge.heading === normal ? charge.connection : charge.heading),
 		route,
-		normal,
 		status,
 		drivingStatus: route && !alert ? withSaved(vehicleState.driving) : status,
 		trayIcon,
@@ -914,19 +999,11 @@ function describe(fleet, car, t, connection) {
 		lockIcon,
 		liveLock: !cached && car.data.locked ? lockIcon : void 0,
 		temp,
-		power,
-		added,
-		limit,
 		timing,
-		finish,
 		routeEnergy,
 		routeDistance,
 		arrival,
 		trip,
-		supply,
-		request,
-		maxCurrent,
-		usableLevel,
 		odometer,
 		brief,
 		lowPressure,
@@ -1113,20 +1190,20 @@ function display(info, ui) {
 // src/sections.ts
 function sections(info, ui, selected, accent) {
 	const { zh, t, line, pair, fg, muted, orange } = ui;
-	const { data, locks, charging, limit, soc, lowPressure, tireValue } = info;
+	const { data, locks, charging, charge, soc, lowPressure, tireValue } = info;
 	const sentry = toggle(data.sentry_mode, t("On", "开启"), t("Off", "关闭"));
 	const climateState = toggle(data.is_climate_on, t("On", "开启"), t("Off", "关闭"));
 	const outside = units(data.outside_temp, "°C");
 	const { open: opened, closed } = openings(data, zh);
 	const { trip, route } = info;
-	const port = data.charge_port_door_open === "true" && data.plugged_in === "false" ? t("Charge port open", "充电口已打开") : "";
+	const { limit, added } = charge;
 	const tabs = [];
 	if (locks || sentry || opened.length || closed.length) tabs.push([
 		"vehicle",
 		info.lockIcon ?? "car-line",
 		t("Vehicle", "车辆")
 	]);
-	if (info.chargeHeading || limit || info.added || port || info.usableLevel) tabs.push([
+	if (charge.heading || limit || added || charge.port || charge.detail) tabs.push([
 		"charge",
 		"flashlight-fill",
 		t("Charging", "充电")
@@ -1166,13 +1243,13 @@ function sections(info, ui, selected, accent) {
 			];
 		}
 		if (tab === "charge") {
-			const heading = port || (info.chargeHeading === info.normal ? toggle(data.plugged_in, t("Plugged in", "已连接充电枪"), t("Unplugged", "未连接充电枪")) : info.chargeHeading);
+			const heading = info.chargeHeading;
 			return [
 				!!(heading || limit) && row(!!heading && line(heading, 15, fg, 600), space(), !!limit && line(limit, 13, fg, 500)),
 				soc !== void 0 && image(chargeBar(soc, numeric(data.charge_limit_soc), accent, fg), 316, 12),
-				charging ? pair(t("Power", "充电功率"), info.supply) : !info.showingRange && pair(info.rangeName, info.distance),
-				charging && (info.request || info.maxCurrent) ? pair(info.request && info.maxCurrent ? t("Requested / maximum", "请求 / 最大电流") : info.request ? t("Requested current", "请求电流") : t("Max current", "最大电流"), [info.request, info.maxCurrent].filter(Boolean).join(" / ")) : pair(t("Usable battery", "可用电量"), info.usableLevel),
-				pair(charging || info.done ? t("Energy added", "充入电量") : t("Last charge", "上次充电"), info.added)
+				charging ? pair(t("Power", "充电功率"), charge.supply) : !info.showingRange && pair(info.rangeName, info.distance),
+				pair(charge.detailLabel, charge.detail),
+				pair(charging || info.done ? t("Energy added", "充入电量") : t("Last charge", "上次充电"), added)
 			];
 		}
 		if (tab === "vehicle") {
@@ -1285,17 +1362,17 @@ function panel(fleet, display, grafana) {
 // src/widgets.ts
 function widgets({ ui, info, src, cell, accent, statusColor }) {
 	const { bg, fg, muted, t, line } = ui;
-	const { title, value, status, brief, charging, showingRange, rangeName } = info;
+	const { charge, title, value, status, brief, charging, showingRange, rangeName } = info;
 	const level = (size) => row(!!cell && image(cell, 24, 11), line(value, size, fg, 600));
 	const reading = (size) => !!value && h("Column", { gap: 3 }, line(value, size, fg, 600), showingRange && line(rangeName, 12, muted));
-	const statusRow = row(line(status, 13, statusColor, 500), space(), !!brief && brief !== status && line(brief, 12, muted));
+	const statusRow = (detail) => row(line(status, 13, statusColor, 500), space(), !!detail && detail !== status && line(detail, 12, muted));
 	const lock = info.liveLock;
 	const small = h("Column", {
 		padding: 12,
 		background: bg,
 		gap: 3
 	}, row(src && value ? level(17) : line(title, 14, fg, 600), space(), !!lock && widgetIcon(lock, 15, muted)), space(), src ? h("Column", { alignItems: "center" }, image(src, 126, 76)) : reading(24), space(), line(status, 12, statusColor, 500));
-	const caption = info.routeDistance || (showingRange ? rangeName : charging && info.limit ? info.limit : info.distance);
+	const caption = info.routeDistance || (showingRange ? rangeName : charging && charge.limit ? charge.limit : info.distance);
 	const medium = h("Column", {
 		padding: 14,
 		background: bg,
@@ -1303,12 +1380,12 @@ function widgets({ ui, info, src, cell, accent, statusColor }) {
 	}, row(line(title, 16, fg, 600), space(), !!info.temp && info.temp !== brief && line(info.temp, 13, muted)), space(), row(!!value && h("Column", {
 		gap: 4,
 		height: 50
-	}, level(23), !!caption && line(caption, 12, muted)), space(), !!src && image(src, 148, 86)), space(), statusRow);
+	}, level(23), !!caption && line(caption, 12, muted)), space(), !!src && image(src, 148, 86)), space(), statusRow(brief));
 	const metric = (label, content, alignItems) => !!content && h("Column", {
 		gap: 3,
 		alignItems
 	}, line(label, 12, muted), line(content, 16, fg, 600));
-	const left = info.route && info.routeDistance ? metric(t("Remaining", "剩余路程"), info.routeDistance, "start") : info.trip.parked && info.trip.parked.change !== "0%" ? metric(t("While parked", "停车期间"), info.trip.parked.change, "start") : charging ? metric(info.limit || t("Power", "充电功率"), info.power, "start") : metric(t("Interior", "车内温度"), info.temp, "start");
+	const left = info.routeDistance ? metric(t("Remaining", "剩余路程"), info.routeDistance, "start") : info.trip.parked?.changed ? metric(t("While parked", "停车期间"), info.trip.parked.change, "start") : charging ? metric(charge.limit || t("Power", "充电功率"), charge.power, "start") : metric(t("Interior", "车内温度"), info.temp, "start");
 	const right = info.routeEnergy ? metric(t("Battery at arrival", "预计到达电量"), info.routeEnergy, "end") : charging ? metric(t("Vehicle", "车辆"), join(info.locks, info.temp), "end") : !showingRange && info.distance ? metric(rangeName, info.distance, "end") : metric(t("Odometer", "总里程"), info.odometer, "end");
 	const progress = charging && info.soc !== void 0 && h("Progress", {
 		value: info.soc / 100,
@@ -1324,7 +1401,7 @@ function widgets({ ui, info, src, cell, accent, statusColor }) {
 		}, row(line(title, 18, fg, 600), space(), !!src && !!value && level(16)), space(), src ? h("Column", { alignItems: "center" }, image(src, 250, 148)) : reading(40), space(), h("Column", {
 			height: 88,
 			gap: 7
-		}, info.finish ? row(line(status, 13, statusColor, 500), space(), line(join(info.finish, brief), 12, muted)) : statusRow, progress, space(), !!(left || right) && row(left, space(), right)))
+		}, statusRow(join(charge.finish, brief)), progress, space(), !!(left || right) && row(left, space(), right)))
 	};
 }
 // src/views.ts
@@ -1380,9 +1457,9 @@ function view(fleet, zh, dark, grafana) {
 	}
 	const info = describe(fleet, car, t, state);
 	const model = display(info, ui);
-	const { data, cached, alert, charging, climate, route, mode, trayIcon, brief, status } = info;
-	const label = route ? info.routeDistance : charging ? info.limit : info.temp;
-	const secondary = route ? join(info.arrival, info.routeEnergy && t("Arrive at ", "到达 ") + info.routeEnergy) : charging ? join(info.power, info.finish) : climate ? units(data.outside_temp, "°C") : brief;
+	const { charge, data, cached, alert, charging, climate, route, mode, trayIcon, brief, status } = info;
+	const label = route ? info.routeDistance : charging ? charge.limit : info.temp;
+	const secondary = route ? join(info.arrival, info.routeEnergy && t("Arrive at ", "到达 ") + info.routeEnergy) : charging ? join(charge.power, charge.finish) : climate ? units(data.outside_temp, "°C") : brief;
 	const notchColor = cached ? "#c1c4c9" : alert ? "#ffaf68" : charging || info.done ? "#3acf7b" : "#ffffff";
 	const leading = icon(cached || alert || charging ? trayIcon : route ? "navigation" : climate ? "fan" : trayIcon, 16, notchColor);
 	const amount = units(data.battery_level, "%") || info.distance;
@@ -1399,7 +1476,7 @@ function view(fleet, zh, dark, grafana) {
 			padding: 16,
 			gap: 10,
 			preferredWidth: 336
-		}, row(text(info.title, 16, "#ffffff", 600), space(), text(!cached && !alert && charging && info.timeLeft ? brief : status, 13, notchColor)), !!(amount || label || secondary) && row(text(join(amount, label), 12, "#babdc3"), space(), text(secondary, 12, "#babdc3")), meter !== void 0 && h("Progress", {
+		}, row(text(info.title, 16, "#ffffff", 600), space(), text(!cached && !alert && charging && charge.timeLeft ? brief : status, 13, notchColor)), !!(amount || label || secondary) && row(text(join(amount, label), 12, "#babdc3"), space(), text(secondary, 12, "#babdc3")), meter !== void 0 && h("Progress", {
 			value: meter / 100,
 			textColor: notchColor
 		})),
@@ -1413,7 +1490,7 @@ function view(fleet, zh, dark, grafana) {
 		tray: {
 			icon: "ri:" + trayIcon,
 			title: info.value,
-			tooltip: join(info.title, status, brief, info.finish, info.routeDistance && info.arrival ? info.routeDistance : "")
+			tooltip: join(info.title, status, brief, charge.finish, info.routeDistance && info.arrival ? info.routeDistance : "")
 		},
 		notch,
 		widget: widgets(model)
@@ -1427,18 +1504,14 @@ var prepared;
 var zh = false;
 var theme;
 function notify(car, reason) {
-	if (reason === "tire" || reason === "open") {
-		const body = reason === "tire" ? zh ? "胎压警告，请检查轮胎" : "Tire pressure warning" : openings(car.data, zh).open.join(zh ? "、" : ", ") + (zh ? "未关闭" : " still open");
-		$metrix.notify(carName(car), body);
-		return;
-	}
-	if (inputs.alerts === false) return;
-	const messages = {
+	if (inputs.alerts === false && reason !== "open" && reason !== "tire") return;
+	const body = reason === "open" ? openings(car.data, zh).open.join(zh ? "、" : ", ") + (zh ? "未关闭" : " still open") : {
 		Complete: zh ? "充电完成" : "Charging complete",
 		NoPower: zh ? "充电电源中断" : "Charging power lost",
-		unlocked: zh ? "车辆仍未上锁" : "Vehicle still unlocked"
-	};
-	$metrix.notify(carName(car), messages[reason]);
+		unlocked: zh ? "车辆仍未上锁" : "Vehicle still unlocked",
+		tire: zh ? "胎压警告，请检查轮胎" : "Tire pressure warning"
+	}[reason];
+	$metrix.notify(carName(car), body);
 }
 function disconnect() {
 	if (lifecycle.phase !== "running") return;

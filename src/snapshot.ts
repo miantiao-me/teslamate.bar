@@ -1,3 +1,4 @@
+import { groupReading } from "./openings.ts";
 import type { Trip } from "./journey.ts";
 import type { Car, Fleet, Values } from "./fleet.ts";
 
@@ -28,13 +29,15 @@ export const savedFields = [
 ] as const;
 
 export function readings(car: Car): Values {
-  return { ...car.previous, ...car.data };
+  return car.previous ? { ...car.previous, ...car.data } : car.data;
 }
 
 export function snapshot(values: Values): Values {
   const result: Values = {};
   for (const key of savedFields) {
-    const value = values[key];
+    const value =
+      values[key] ??
+      (key === "doors_open" || key === "windows_open" ? groupReading(values, key) : undefined);
     if (typeof value === "string" && value.length > 0) result[key] = value;
   }
   return result;
@@ -68,12 +71,13 @@ export async function restore(fleet: Fleet, broker: string, username: string) {
       for (const entry of saved.cars) {
         if (!/^\d+$/.test(entry?.id) || !entry.values) continue;
         const previous = snapshot(entry.values);
-        if (Object.keys(previous).length)
+        const lastTrip = savedTrip(entry.lastTrip);
+        if (lastTrip || Object.keys(previous).length)
           fleet.cars.set(entry.id, {
             id: entry.id,
             data: {},
             previous,
-            lastTrip: savedTrip(entry.lastTrip),
+            lastTrip,
           });
       }
     }
@@ -86,7 +90,7 @@ export async function restore(fleet: Fleet, broker: string, username: string) {
       id: car.id,
       values: snapshot(readings(car)),
       lastTrip: car.lastTrip,
-    })).filter((car) => Object.keys(car.values).length);
+    })).filter((car) => car.lastTrip || Object.keys(car.values).length);
     const next = JSON.stringify({ source, cars });
     if (last === next) return;
     try {
