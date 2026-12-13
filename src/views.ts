@@ -140,7 +140,16 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string,
       ),
       !!(amount || label || secondary) &&
         row(text(join(amount, label), 12, "#babdc3"), space(), text(secondary, 12, "#babdc3")),
-      meter !== undefined && h("Progress", { value: meter / 100, textColor: notchColor }),
+      meter !== undefined &&
+        h("Progress", {
+          value: meter / 100,
+          height: 4,
+          radius: 2,
+          fillWidth: true,
+          background: "#ffffff29",
+          textColor: notchColor,
+          label: status,
+        }),
     ),
     ...(!cached && car.activity && car.activity.expiresAt > Date.now()
       ? { activity: { id: car.activity.id, expiresAt: car.activity.expiresAt } }

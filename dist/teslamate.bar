@@ -1534,7 +1534,12 @@ function view(fleet, zh, dark, grafana, windows = false) {
 			preferredWidth: 336
 		}, row(text(info.title, 16, "#ffffff", 600), space(), text(!cached && !alert && charging && charge.timeLeft ? brief : status, 13, notchColor)), !!(amount || label || secondary) && row(text(join(amount, label), 12, "#babdc3"), space(), text(secondary, 12, "#babdc3")), meter !== void 0 && h("Progress", {
 			value: meter / 100,
-			textColor: notchColor
+			height: 4,
+			radius: 2,
+			fillWidth: true,
+			background: "#ffffff29",
+			textColor: notchColor,
+			label: status
 		})),
 		...!cached && car.activity && car.activity.expiresAt > Date.now() ? { activity: {
 			id: car.activity.id,
