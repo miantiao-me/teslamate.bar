@@ -1,9 +1,9 @@
-import { carName, focus, liveUntil, type Car, type Fleet, type Tab } from "./fleet.ts";
-import { describeCharge } from "./charge.ts";
-import { clock, percentage, units, toggle, join, type Translate } from "./format.ts";
 import { unattended } from "./alerts.ts";
-import { unattendedOpen } from "./openings.ts";
+import { describeCharge } from "./charge.ts";
+import { carName, focus, liveUntil, type Car, type Fleet, type Tab } from "./fleet.ts";
+import { clock, percentage, units, toggle, join, type Translate } from "./format.ts";
 import { travel } from "./journey.ts";
+import { unattendedOpen } from "./openings.ts";
 import { readings } from "./snapshot.ts";
 
 export const wheels = ["fl", "fr", "rl", "rr"] as const;
@@ -192,6 +192,7 @@ export function describe(fleet: Fleet, car: Car, t: Translate, connection: strin
     brief,
     lowPressure,
     tireValue,
+    lastSeen: car.lastSeen,
     footer: footer && (software && !mode ? footer : t("Version ", "版本 ") + footer),
   } as const;
 }

@@ -14,8 +14,8 @@ Check your charge level, time to target and vehicle status from your desktop. Cl
 
 ## Connect to TeslaMate
 
-1. Download [teslamate.bar](dist/teslamate.bar?raw=1) and import it into [Metrix.Bar](https://metrix.bar/).
-2. In **MQTT broker**, enter the address of the broker that receives [TeslaMate messages](https://docs.teslamate.org/docs/integrations/mqtt/). Use `tls://broker.example.com:8883` with a trusted certificate or `tcp://192.168.1.10:1883` on a trusted private network.
+1. Download [teslamate.bar](dist/teslamate.bar?raw=1) and import it into [Metrix.Bar](https://metrix.bar/) 0.4.7+.
+2. In **MQTT broker**, enter the address of the broker that receives [TeslaMate messages](https://docs.teslamate.org/docs/integrations/mqtt/). Use `tls://broker.example.com:8883` with a trusted certificate or `tcp://192.0.2.10:1883` on a trusted private network.
 3. If required, enter a read-only MQTT username and password. Leave **MQTT namespace** blank unless your installation sets `MQTT_NAMESPACE`.
 4. Open the panel. If it keeps waiting for data, check the namespace and subscription permissions for `teslamate/cars/+/…` or `teslamate/<namespace>/cars/+/…`.
 

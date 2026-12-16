@@ -1,11 +1,11 @@
-<bar protocol-version="0" id="teslamate" title="TeslaMate" version="0.5.0"
+<bar protocol-version="0" id="teslamate" title="TeslaMate" version="0.5.1" min-app-version="0.4.7"
   description="Vehicle status and charging from TeslaMate" icon="ri:car-line" category="utilities"
   open-mode="flyout" window-style="standard" material="solid" notch="true" widget="true" keep-alive="true"
   homepage="https://github.com/miantiao-me/teslamate.bar" license="Apache-2.0">
   <locale lang="zh-Hans" description="查看 TeslaMate 车辆状态与充电进度" />
   <permissions><network origin="{{ inputs.broker }}" /></permissions>
   <inputs>
-    <input name="broker" type="string" label="MQTT broker" placeholder="tcp://192.168.1.10:1883" help="Use tls://host:8883 for TLS. Use tcp://host:1883 only on a trusted network.">
+    <input name="broker" type="string" label="MQTT broker" required="true" placeholder="tcp://192.0.2.10:1883" help="Use tls://host:8883 for TLS. Use tcp://host:1883 only on a trusted network.">
       <locale lang="zh-Hans" label="MQTT 服务器" help="加密连接使用 tls://主机:8883。仅在可信网络使用 tcp://主机:1883。" />
     </input>
     <input name="username" type="string" label="Username"><locale lang="zh-Hans" label="用户名" /></input>
@@ -17,12 +17,12 @@
     <input name="navigation" type="bool" label="Show navigation destination and ETA" default="false"><locale lang="zh-Hans" label="显示导航目的地和预计剩余时间" /></input>
     <input name="geofence" type="bool" label="Show TeslaMate geofence names" default="false"><locale lang="zh-Hans" label="显示 TeslaMate 地理围栏名称" /></input>
     <input name="attention" type="bool" label="Open door, window and tire pressure alerts" default="false"><locale lang="zh-Hans" label="门窗未关与胎压提醒" /></input>
-    <input name="grafana" type="string" label="Grafana URL" placeholder="http://192.168.1.10:3000"><locale lang="zh-Hans" label="Grafana 地址" /></input>
+    <input name="grafana" type="string" label="Grafana URL" placeholder="http://192.0.2.10:3000"><locale lang="zh-Hans" label="Grafana 地址" /></input>
   </inputs>
   <docs><![CDATA[Connect to the MQTT broker used by TeslaMate with a read-only account. Select a vehicle by name and click the battery to switch to range.]]>
     <locale lang="zh-Hans"><![CDATA[使用只读账号连接 TeslaMate 使用的 MQTT 服务器。点击车名切换车辆，点击电量切换续航。]]></locale>
   </docs>
-  <script apis="app crypto sockets match-media localStorage shell"><![CDATA[
+  <script apis="app crypto sockets match-media localStorage notification shell"><![CDATA[
 __WORKER__
 ]]></script>
 </bar>

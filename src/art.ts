@@ -1,10 +1,10 @@
 import { vehicleModel, paint, rim } from "./appearance.ts";
 import type { Values } from "./fleet.ts";
-import s from "./vehicles/s.png?inline";
 import three from "./vehicles/3.png?inline";
+import s from "./vehicles/s.png?inline";
+import truck from "./vehicles/truck.png?inline";
 import x from "./vehicles/x.png?inline";
 import y from "./vehicles/y.png?inline";
-import truck from "./vehicles/truck.png?inline";
 
 const vehicles = { "Model S": s, "Model 3": three, "Model X": x, "Model Y": y, Cybertruck: truck };
 const finishes = { aero: 0.71, mesh: 0.93, split: 1.18, sport: 1.42, turbine: 0.59 };

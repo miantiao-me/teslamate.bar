@@ -1,10 +1,10 @@
-import { observe, type Session, type Trip } from "./journey.ts";
-import { readRoute, chargeEstimate } from "./estimates.ts";
-import { openingFields, groupReading } from "./openings.ts";
 import { clearReminders, updateAlerts, type Alert, type Reminders } from "./alerts.ts";
 import { vehicleModel } from "./appearance.ts";
-import { readings, snapshot, savedFields } from "./snapshot.ts";
+import { readRoute, chargeEstimate } from "./estimates.ts";
+import { observe, type Session, type Trip } from "./journey.ts";
 import type { Connection } from "./mqtt.ts";
+import { openingFields, groupReading } from "./openings.ts";
+import { readings, snapshot, savedFields } from "./snapshot.ts";
 
 const fields = [
   ...savedFields,

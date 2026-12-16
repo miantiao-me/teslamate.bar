@@ -6,7 +6,7 @@ import { view } from "../src/views.ts";
 const host = "tls://test.example:8883";
 function storage(initial = "") {
   let data = initial;
-  const setItem = vi.fn((_key: string, value: string) => {
+  const setItem = vi.fn<(key: string, value: string) => void>((_key, value) => {
     data = value;
   });
   vi.stubGlobal("localStorage", { getItem: () => data, setItem });
@@ -19,7 +19,7 @@ afterEach(() => {
 
 test("a restart keeps per-car readings without reviving a session, location or alerts", async () => {
   const db = storage();
-  const alert = vi.fn();
+  const alert = vi.fn<(...args: unknown[]) => void>();
   const fleet = new Fleet("garage", true, alert);
   const save = await restore(fleet, host, "account");
   for (const [key, value] of Object.entries({
@@ -62,7 +62,7 @@ test("a restart keeps per-car readings without reviving a session, location or a
 
 test("no snapshot crosses broker, user or namespace boundaries", async () => {
   storage("corrupt");
-  const fleet = new Fleet("", false, vi.fn());
+  const fleet = new Fleet("", false, vi.fn<(...args: unknown[]) => void>());
   const save = await restore(fleet, host, "first");
   fleet.receive(fleet.prefix + "1/display_name", "Ruby", true);
   save();
@@ -71,7 +71,7 @@ test("no snapshot crosses broker, user or namespace boundaries", async () => {
     ["tcp://other:1883", "first", ""],
     [host, "first", "other"],
   ]) {
-    const next = new Fleet(namespace, false, vi.fn());
+    const next = new Fleet(namespace, false, vi.fn<(...args: unknown[]) => void>());
     await restore(next, broker, user);
     expect(next.car).toBeUndefined();
   }
@@ -79,7 +79,7 @@ test("no snapshot crosses broker, user or namespace boundaries", async () => {
 
 test("a partial replay after reconnect preserves readings, without a stale navigation or lock alert", () => {
   vi.useFakeTimers();
-  const notify = vi.fn();
+  const notify = vi.fn<(...args: unknown[]) => void>();
   const fleet = new Fleet("", true, notify);
   fleet.reset("connected");
   for (const [key, value] of Object.entries({

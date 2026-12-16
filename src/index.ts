@@ -1,8 +1,8 @@
-import { openings } from "./openings.ts";
-import { restore } from "./snapshot.ts";
-import { endpoint, subscribe } from "./mqtt.ts";
 import type { Alert } from "./alerts.ts";
 import { Fleet, carName, type Car } from "./fleet.ts";
+import { endpoint, subscribe } from "./mqtt.ts";
+import { openings } from "./openings.ts";
+import { restore } from "./snapshot.ts";
 import { view } from "./views.ts";
 
 interface Inputs {
@@ -24,6 +24,50 @@ let lifecycle: Lifecycle = { phase: "stopped" };
 let prepared: { address: NonNullable<ReturnType<typeof endpoint>>; save: () => void } | undefined;
 let zh = false;
 let theme: ReturnType<typeof matchMedia> | undefined;
+const onThemeChange = () => $metrix.invalidate();
+
+function readStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function prefersDark(): boolean {
+  if (typeof matchMedia !== "function") {
+    disposeTheme();
+    return false;
+  }
+  const query = matchMedia("(prefers-color-scheme: dark)");
+  if (query !== theme) {
+    theme?.removeEventListener?.("change", onThemeChange);
+    theme = query;
+    theme.addEventListener?.("change", onThemeChange);
+  }
+  return Boolean(theme.matches);
+}
+
+function disposeTheme(): void {
+  theme?.removeEventListener?.("change", onThemeChange);
+  theme = undefined;
+}
+
+async function detectZh(): Promise<boolean> {
+  try {
+    const canRead =
+      typeof $metrix.caniuse === "function"
+        ? await $metrix.caniuse("app.locale").catch(() => false)
+        : typeof $metrix.system === "function";
+    if (!canRead) return false;
+    const locale = await $metrix.system("app.locale").catch(() => "");
+    return (
+      typeof locale === "string" && /^zh(?:$|[-_](?:hans|cn|sg)(?:[-_]|$))/i.test(locale.trim())
+    );
+  } catch {
+    return false;
+  }
+}
 
 function notify(car: Car, reason: Alert) {
   if (inputs.alerts === false && reason !== "open" && reason !== "tire") return;
@@ -58,6 +102,7 @@ function start() {
   }
   if (password && !inputs.username) {
     fleet.state = "invalid";
+    $metrix.invalidate();
     return;
   }
   // The broker can keep answering pings after TeslaMate has stopped publishing.
@@ -110,8 +155,8 @@ export default {
     }
     const save = await restore(next, inputs.broker, inputs.username ?? "");
     if (fleet !== next) return;
-    fleet.selected = localStorage.getItem("vehicle") ?? "";
-    fleet.range = localStorage.getItem("unit") === "km";
+    fleet.selected = readStorage("vehicle") ?? "";
+    fleet.range = readStorage("unit") === "km";
     prepared = { address, save };
     start();
   },
@@ -120,19 +165,19 @@ export default {
       if (lifecycle.phase !== "stopped") return;
       const starting = { phase: "starting" } as const;
       lifecycle = starting;
-      const locale = await $metrix.system("app.locale");
+      const nextZh = await detectZh();
       if (lifecycle !== starting) return;
-      zh = /^zh(?:$|-(?:hans|cn|sg)(?:-|$))/i.test(locale);
-      if (!theme && typeof matchMedia === "function") {
-        theme = matchMedia("(prefers-color-scheme: dark)");
-        theme.addEventListener("change", () => $metrix.invalidate());
-      }
+      const changed = nextZh !== zh;
+      zh = nextZh;
+      prefersDark();
       lifecycle = { phase: "ready" };
+      if (changed) $metrix.invalidate();
       start();
     } else if (name === "lifecycle" && payload.type === "collapse") {
       fleet.tab = undefined;
     } else if (name === "lifecycle" && payload.type === "stop") {
       disconnect();
+      disposeTheme();
       lifecycle = { phase: "stopped" };
     } else if (
       name === "system" &&
@@ -143,6 +188,6 @@ export default {
     }
   },
   render() {
-    return view(fleet, zh, theme?.matches ?? false, inputs.grafana, $metrix.platform === "windows");
+    return view(fleet, zh, prefersDark(), inputs.grafana, $metrix.platform === "windows");
   },
 };

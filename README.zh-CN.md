@@ -14,8 +14,8 @@
 
 ## 连接 TeslaMate
 
-1. 下载 [teslamate.bar](dist/teslamate.bar?raw=1)，导入 [Metrix.Bar](https://metrix.bar/)。
-2. 在「MQTT 服务器」填写接收 [TeslaMate 消息](https://docs.teslamate.org/docs/integrations/mqtt/)的服务器地址。使用受信任证书时填写 `tls://broker.example.com:8883`，在可信内网也可以使用 `tcp://192.168.1.10:1883`。
+1. 下载 [teslamate.bar](dist/teslamate.bar?raw=1)，导入 [Metrix.Bar](https://metrix.bar/) 0.4.7+。
+2. 在「MQTT 服务器」填写接收 [TeslaMate 消息](https://docs.teslamate.org/docs/integrations/mqtt/)的服务器地址。使用受信任证书时填写 `tls://broker.example.com:8883`，在可信内网也可以使用 `tcp://192.0.2.10:1883`。
 3. 如需认证，填写只读 MQTT 账号的用户名和密码。仅当 TeslaMate 设置了 `MQTT_NAMESPACE` 时才需要填写「MQTT 命名空间」。
 4. 打开面板。如果一直显示「等待车辆数据」，请检查命名空间和账号对 `teslamate/cars/+/…` 或 `teslamate/<命名空间>/cars/+/…` 的订阅权限。
 

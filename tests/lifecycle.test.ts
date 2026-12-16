@@ -3,17 +3,20 @@ import { subscribe } from "../src/mqtt.ts";
 
 vi.mock("../src/mqtt.ts", async (original) => ({
   ...(await original<typeof import("../src/mqtt.ts")>()),
-  subscribe: vi.fn(),
+  subscribe: vi.fn<typeof subscribe>(),
 }));
 
 const config = { inputs: { broker: "tcp://garage:1883" }, reason: "initial" };
 async function setup() {
-  const stop = vi.fn();
+  const stop = vi.fn<() => void>();
   const connect = vi.mocked(subscribe).mockReturnValue(stop);
-  const invalidate = vi.fn();
-  const system = vi.fn(async () => "en");
+  const invalidate = vi.fn<() => void>();
+  const system = vi.fn<() => Promise<string>>(async () => "en");
   vi.stubGlobal("$metrix", { system, invalidate, secret: () => "" });
-  vi.stubGlobal("localStorage", { getItem: () => null, setItem: vi.fn() });
+  vi.stubGlobal("localStorage", {
+    getItem: () => null,
+    setItem: vi.fn<(key: string, value: string) => void>(),
+  });
   const worker = (await import("../src/index.ts")).default;
   const event = (type: string) => worker.event("lifecycle", { type });
   return { connect, stop, worker, event, invalidate };
@@ -83,7 +86,7 @@ test("a slow snapshot from a previous broker cannot replace the active subscript
   vi.useFakeTimers();
   const { worker, connect, event } = await setup();
   const digest = vi
-    .fn()
+    .fn<() => Promise<ArrayBuffer>>()
     .mockResolvedValue(new ArrayBuffer(32))
     .mockImplementationOnce(
       () =>

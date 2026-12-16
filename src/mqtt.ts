@@ -107,17 +107,21 @@ export function subscribe(
     });
     client.on(secure ? "secureConnect" : "connect", () => {
       if (socket !== client) return;
-      const id = "metrix" + Math.random().toString(36).slice(2);
-      client.write(
-        packet(
-          0x10,
-          field("MQTT"),
-          Buffer.from([4, 2 | (username ? 128 : 0) | (password ? 64 : 0), 0, 60]),
-          field(id),
-          ...(username ? [field(username)] : []),
-          ...(password ? [field(password)] : []),
-        ),
-      );
+      try {
+        const id = "metrix" + Math.random().toString(36).slice(2);
+        client.write(
+          packet(
+            0x10,
+            field("MQTT"),
+            Buffer.from([4, 2 | (username ? 128 : 0) | (password ? 64 : 0), 0, 60]),
+            field(id),
+            ...(username ? [field(username)] : []),
+            ...(password ? [field(password)] : []),
+          ),
+        );
+      } catch {
+        fail();
+      }
     });
     const parse = decoder((header, body) => {
       if (socket !== client) return;
@@ -173,7 +177,11 @@ export function subscribe(
     heartbeat = setInterval(() => {
       if (phase !== "ready") return fail();
       phase = "ping";
-      client.write(Buffer.from([0xc0, 0]));
+      try {
+        client.write(Buffer.from([0xc0, 0]));
+      } catch {
+        fail();
+      }
     }, 25000);
   }
   open();

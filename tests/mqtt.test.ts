@@ -1,5 +1,5 @@
-import { createServer, type Socket } from "node:net";
 import { once } from "node:events";
+import { createServer, type Socket } from "node:net";
 import { test, expect, vi } from "vite-plus/test";
 import { endpoint, subscribe, decoder, type Connection } from "../src/mqtt.ts";
 
@@ -27,7 +27,7 @@ test("fragmented length and body followed by a second packet", () => {
   parse(Buffer.from([1, 0]));
   parse(Buffer.concat([Buffer.alloc(127), Buffer.from([0xd0, 0])]));
   expect(events).toEqual([0x31, 128, 0xd0, 0]);
-  expect(() => parse(Buffer.from([0x30, 255, 255, 255, 255]))).toThrow();
+  expect(() => parse(Buffer.from([0x30, 255, 255, 255, 255]))).toThrow(/Oversized MQTT packet/);
 });
 
 test.each([false, true])(
@@ -69,6 +69,8 @@ test.each([false, true])(
       },
     );
     let peer: Socket | undefined;
+    const seenConnect: string[] = [];
+    const seenSub: [number, string][] = [];
     try {
       const [socket] = (await once(server, "connection")) as [Socket];
       peer = socket;
@@ -78,15 +80,12 @@ test.each([false, true])(
         decoder((type, body) => {
           try {
             if (type === 0x10) {
-              expect(body.toString()).toContain("MQTT");
-              expect(body.toString()).toContain("demo");
-              expect(body.toString()).toContain("sample");
+              seenConnect.push(body.toString());
               socket.write(Buffer.from([32, 2, 0, 0]));
             } else if (type === 0xc0) {
               socket.write(Buffer.concat([publication(0x30, "65"), Buffer.from([0xd0, 0])]));
             } else {
-              expect(type).toBe(0x82);
-              expect(body.toString("utf8", 4, 4 + topic.length)).toBe(topic);
+              seenSub.push([type, body.toString("utf8", 4, 4 + topic.length)]);
               socket.write(
                 Buffer.concat([
                   publication(0x31, "63"),
@@ -101,6 +100,10 @@ test.each([false, true])(
         }),
       );
       await promise;
+      expect(seenConnect[0]).toContain("MQTT");
+      expect(seenConnect[0]).toContain("demo");
+      expect(seenConnect[0]).toContain("sample");
+      expect(seenSub).toEqual([[0x82, topic]]);
       expect(states).toEqual(["connecting", "connected"]);
       expect(received).toEqual([
         [topic, "63", true],

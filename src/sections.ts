@@ -1,6 +1,6 @@
 import type { Tab } from "./fleet.ts";
-import { openings } from "./openings.ts";
 import { join, toggle, units } from "./format.ts";
+import { openings } from "./openings.ts";
 import { wheels, type Vehicle, type Wheel } from "./summary.ts";
 import { h, icon, image, row, space, type Theme } from "./ui.ts";
 

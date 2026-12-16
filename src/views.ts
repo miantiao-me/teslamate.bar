@@ -1,13 +1,14 @@
 import type { Fleet } from "./fleet.ts";
+import { join, numeric, units } from "./format.ts";
 import { panel } from "./panel.ts";
 import { describe } from "./summary.ts";
-import { join, numeric, units } from "./format.ts";
-import { h, icon, row, space, text, theme, display } from "./ui.ts";
+import { h, icon, row, space, text, theme, display, widgetText } from "./ui.ts";
 import { widgets } from "./widgets.ts";
 
 export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string, windows = false) {
   const ui = theme(zh, dark);
   const { t, bg, line, muted } = ui;
+  const linux = typeof $metrix !== "undefined" && $metrix.platform === "linux";
   const state = {
     setup: t("Connect to TeslaMate", "连接 TeslaMate"),
     invalid: t("Check broker address, username and namespace", "检查服务器地址、用户名和命名空间"),
@@ -21,13 +22,18 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string,
     const settings = t("MQTT settings", "MQTT 设置");
     const issue =
       fleet.state === "invalid" || fleet.state === "denied" || fleet.state === "disconnected";
-    const msg = text(state, 13, "secondary");
     const empty = h(
       "Column",
-      { alignItems: "center", gap: 10, padding: 14 },
-      text("TeslaMate", 16, "primary", 600),
-      msg,
+      { alignItems: "center", gap: 10, padding: 14, background: bg },
+      widgetText("TeslaMate", 16, ui.fg, 600),
+      widgetText(state, 13, muted),
+      widgetText(t("Snapshot", "快照"), 11, muted),
     );
+    const emptyNotch = {
+      minimal: icon("car-line", 16, "#ffffff"),
+      compact: { leading: icon("car-line", 16, "#ffffff"), trailing: h("Spacer") },
+      expanded: h("Column", { padding: 16 }, text(state, 14, "#ffffff")),
+    };
     return {
       tray: { icon: "ri:car-line", tooltip: state },
       panel: h(
@@ -71,6 +77,7 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string,
               cursor: "pointer",
               hover: { background: dark ? "#283e35" : "#d9eae1" },
               pressed: { background: dark ? "#304a40" : "#cde1d6" },
+              focusRingColor: ui.green,
               focusVisible: { borderColor: ui.green },
               onClick: () => $metrix.settings.open({ section: "inputs" }),
             },
@@ -80,11 +87,7 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string,
         ),
       ),
       widget: { small: empty, medium: empty, large: empty },
-      notch: {
-        minimal: icon("car-line", 16, "#ffffff"),
-        compact: { leading: icon("car-line", 16, "#ffffff"), trailing: h("Spacer") },
-        expanded: h("Column", { padding: 16 }, text(state, 14, "#ffffff")),
-      },
+      ...(linux ? {} : { notch: emptyNotch }),
     };
   }
   const info = describe(fleet, car, t, state);
@@ -168,7 +171,7 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string,
         info.routeDistance && info.arrival ? info.routeDistance : "",
       ),
     },
-    notch,
+    ...(linux ? {} : { notch }),
     widget: widgets(model, windows),
   };
 }

@@ -1,10 +1,14 @@
-import { join } from "./format.ts";
+import { clock, join } from "./format.ts";
 import { h, image, row, space, widgetIcon, type Display } from "./ui.ts";
 
 export function widgets({ ui, info, src, gauge, accent, statusColor }: Display, windows: boolean) {
-  const { bg, surface, fg, muted, t, line } = ui;
+  const { bg, surface, fg, muted, t, wLine } = ui;
   const { charge, title, value, status, brief, charging, showingRange, rangeName, liveLock } = info;
-  const reading = (size: number) => !!value && line(value, showingRange ? size - 4 : size, fg, 600);
+  const snapshotLabel = info.lastSeen
+    ? t("Snapshot " + clock(info.lastSeen), "快照 " + clock(info.lastSeen))
+    : t("Snapshot", "快照");
+  const reading = (size: number) =>
+    !!value && wLine(value, showingRange ? size - 4 : size, fg, 600);
   const lock = !!liveLock && widgetIcon(liveLock, 15, muted);
   const meter = (width: number) =>
     (charging || info.done) &&
@@ -12,11 +16,12 @@ export function widgets({ ui, info, src, gauge, accent, statusColor }: Display, 
     (charge.target === undefined
       ? h("Progress", { value: info.soc / 100, color: accent })
       : h("Row", {}, space(), gauge(width), space()));
-  const heading = (size: number) =>
+  const heading = (size: number, showSnapshot = false) =>
     h(
       "Row",
       { alignItems: "center", gap: 5 },
-      h("Row", {}, line(title, size, fg, 600), space()),
+      h("Row", {}, wLine(title, size, fg, 600), space()),
+      showSnapshot && wLine(snapshotLabel, 11, muted),
       lock,
     );
 
@@ -28,13 +33,16 @@ export function widgets({ ui, info, src, gauge, accent, statusColor }: Display, 
     row(
       reading(23),
       space(),
-      charging && !!charge.power && line(charge.power, 12, statusColor, 500),
+      charging && !!charge.power && wLine(charge.power, 12, statusColor, 500),
     ),
     src
       ? h("Column", { alignItems: "end" }, image(src, 108, 62))
-      : showingRange && line(rangeName, 12, muted),
+      : showingRange && wLine(rangeName, 12, muted),
     space(),
-    line(status, 12, statusColor, 500),
+    row(
+      h("Row", {}, wLine(status, 12, statusColor, 500), space()),
+      wLine(snapshotLabel, 10, muted),
+    ),
     h("Column", { height: 14 }, meter(130)),
   );
 
@@ -45,8 +53,9 @@ export function widgets({ ui, info, src, gauge, accent, statusColor }: Display, 
     "Column",
     { padding: windows ? 10 : 12, background: bg, gap: 3 },
     row(
-      h("Row", {}, line(title, 15, fg, 600), space()),
-      !!info.temp && info.temp !== brief && line(info.temp, 13, muted),
+      h("Row", {}, wLine(title, 15, fg, 600), space()),
+      !!info.temp && info.temp !== brief && wLine(info.temp, 13, muted),
+      wLine(snapshotLabel, 11, muted),
     ),
     space(),
     row(
@@ -54,7 +63,7 @@ export function widgets({ ui, info, src, gauge, accent, statusColor }: Display, 
         "Column",
         { gap: 3 },
         reading(windows ? 26 : 30),
-        !!caption && line(caption, 12, muted),
+        !!caption && wLine(caption, 12, muted),
         meter(116),
       ),
       space(),
@@ -62,8 +71,8 @@ export function widgets({ ui, info, src, gauge, accent, statusColor }: Display, 
     ),
     space(),
     row(
-      h("Row", {}, line(status, 13, statusColor, 500), space()),
-      !!brief && brief !== status && line(brief, 12, muted),
+      h("Row", {}, wLine(status, 13, statusColor, 500), space()),
+      !!brief && brief !== status && wLine(brief, 12, muted),
     ),
   );
 
@@ -91,15 +100,15 @@ export function widgets({ ui, info, src, gauge, accent, statusColor }: Display, 
   const large = h(
     "Column",
     { padding: 16, background: bg, gap: 6 },
-    heading(17),
+    heading(17, true),
     space(),
     row(
       h(
         "Column",
         { gap: 4 },
         reading(35),
-        showingRange && line(rangeName, 12, muted),
-        !!((charging || info.done) && charge.limit) && line(charge.limit, 12, muted),
+        showingRange && wLine(rangeName, 12, muted),
+        !!((charging || info.done) && charge.limit) && wLine(charge.limit, 12, muted),
       ),
       space(),
       !!src && image(src, 184, 110),
@@ -109,8 +118,8 @@ export function widgets({ ui, info, src, gauge, accent, statusColor }: Display, 
       "Column",
       { height: 122, gap: 5 },
       row(
-        h("Row", {}, line(status, 14, statusColor, 600), space()),
-        !!detail && detail !== status && line(detail, 12, muted),
+        h("Row", {}, wLine(status, 14, statusColor, 600), space()),
+        !!detail && detail !== status && wLine(detail, 12, muted),
       ),
       h("Column", { height: 14 }, meter(292)),
       space(),
@@ -122,8 +131,8 @@ export function widgets({ ui, info, src, gauge, accent, statusColor }: Display, 
             h(
               "Column",
               { gap: 4 },
-              line(label, 11, muted),
-              line(content, content.length > 8 ? 14 : 16, fg, 600),
+              wLine(label, 11, muted),
+              wLine(content, content.length > 8 ? 14 : 16, fg, 600),
             ),
           ),
         ),

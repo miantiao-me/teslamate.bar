@@ -14,7 +14,32 @@ export const text = (
   textColor = "primary",
   fontWeight = 400,
   maxLines = 1,
-) => h("Text", { text, fontSize, textColor, fontWeight, maxLines });
+  tabular = /\d/.test(text),
+) =>
+  h("Text", {
+    text,
+    fontSize,
+    textColor,
+    fontWeight,
+    maxLines,
+    ...(tabular ? { tw: "tabular-nums" } : {}),
+  });
+export const widgetText = (
+  text: string,
+  fontSize = 13,
+  color = "primary",
+  fontWeight = 400,
+  maxLines = 1,
+  tabular = /\d/.test(text),
+) =>
+  h("Text", {
+    text,
+    fontSize,
+    color,
+    fontWeight,
+    maxLines,
+    ...(tabular ? { tw: "tabular-nums" } : {}),
+  });
 export const image = (src: string, width: number, height: number) =>
   h("Image", { src, width, height });
 // Remote raster icons do not inherit textColor on all native surfaces.
@@ -57,6 +82,8 @@ export function theme(zh: boolean, dark: boolean) {
     orange = dark ? "#ffaf68" : "#b34410";
   const line = (s: string, size = 13, color = fg, weight = 400, maxLines = 1) =>
     text(s, size, color, weight, maxLines);
+  const wLine = (s: string, size = 13, color = fg, weight = 400, maxLines = 1) =>
+    widgetText(s, size, color, weight, maxLines);
   const pair = (label: string, content: string) =>
     !!content && row(line(label, 13, muted), space(), line(content, 13, fg, 500));
   const stats = (...items: [string, string][]) => {
@@ -77,7 +104,7 @@ export function theme(zh: boolean, dark: boolean) {
       )
     );
   };
-  return { zh, dark, t, bg, surface, fg, muted, green, orange, line, pair, stats };
+  return { zh, dark, t, bg, surface, fg, muted, green, orange, line, wLine, pair, stats };
 }
 export type Theme = ReturnType<typeof theme>;
 

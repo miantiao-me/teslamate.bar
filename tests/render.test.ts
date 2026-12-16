@@ -1,10 +1,10 @@
-import { nodes } from "./dashboard.ts";
 import { test, expect, vi } from "vite-plus/test";
 import { Fleet, focus } from "../src/fleet.ts";
 import { view } from "../src/views.ts";
+import { nodes } from "./dashboard.ts";
 
 function setup(navigation = false) {
-  const alert = vi.fn();
+  const alert = vi.fn<(...args: unknown[]) => void>();
   const fleet = new Fleet("garage", navigation, alert);
   fleet.reset("connected");
   const send = (key: string, data: string, retained = false, id = "1") =>
@@ -104,8 +104,8 @@ test("navigation is opt-in, drops coordinates, and yields to charging and offlin
 
 test("battery display and selected car are shared by the panel and tray", () => {
   const { fleet, send } = setup();
-  vi.stubGlobal("$metrix", { invalidate: vi.fn() });
-  vi.stubGlobal("localStorage", { setItem: vi.fn() });
+  vi.stubGlobal("$metrix", { invalidate: vi.fn<() => void>() });
+  vi.stubGlobal("localStorage", { setItem: vi.fn<(key: string, value: string) => void>() });
   send("battery_level", "64");
   send("est_battery_range_km", "331.2");
   send("display_name", "Ruby");
@@ -174,7 +174,7 @@ test("all sparse messages render independently without placeholder rows", () => 
       /open|locked|_on|healthy/.test(topic) ? "false" : "0",
       true,
     );
-    expect(JSON.stringify(view(only, false, true)), topic).not.toContain("—");
+    expect(JSON.stringify(view(only, false, true))).not.toContain("—");
   }
 });
 
@@ -389,7 +389,7 @@ test("charge gauges retain both endpoints and reject out-of-range readings", () 
 
 test("setup and broker failures keep the MQTT settings action available in both languages", async () => {
   const { fleet } = setup();
-  const open = vi.fn().mockResolvedValue(undefined);
+  const open = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   vi.stubGlobal("$metrix", { settings: { open } });
   for (const state of ["setup", "invalid", "denied", "disconnected"] as const) {
     fleet.reset(state);

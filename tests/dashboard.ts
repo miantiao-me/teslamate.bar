@@ -10,7 +10,7 @@ afterEach(() => {
 export function dashboard(optIn = true) {
   vi.useFakeTimers();
   vi.setSystemTime(new Date(2026, 10, 8, 20, 0));
-  const alert = vi.fn();
+  const alert = vi.fn<(...args: unknown[]) => void>();
   const fleet = new Fleet("", optIn, alert, { geofence: optIn, attention: optIn });
   fleet.reset("connected");
   const send = (values: Record<string, string | number | boolean>, retained = false, id = "1") => {

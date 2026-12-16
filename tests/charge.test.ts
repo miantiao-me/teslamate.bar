@@ -63,10 +63,10 @@ test("charging power loss wins over a simultaneous software progress reading", (
   send({ charging_state: "NoPower", update_available: true, download_perc: 42 });
   const result = render();
   expect(result.tray.tooltip).toContain("Charging power lost");
-  expect(JSON.stringify(result.notch.expanded)).not.toContain("Progress");
+  expect(JSON.stringify(result.notch?.expanded)).not.toContain("Progress");
   send({ charging_state: "Disconnected" });
   expect(render().tray.tooltip).toContain("Downloading 42%");
-  expect(JSON.stringify(render().notch.expanded)).toContain("Progress");
+  expect(JSON.stringify(render().notch?.expanded)).toContain("Progress");
 });
 
 test("counts down to the anchored ETA and hides it when a lower limit arrives first", () => {

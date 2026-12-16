@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vite-plus/test";
-import { dashboard } from "./dashboard.ts";
 import { Fleet } from "../src/fleet.ts";
 import { restore } from "../src/snapshot.ts";
+import { dashboard } from "./dashboard.ts";
 
 test("navigation shows arrival energy including zero and converts route miles without storing coordinates", () => {
   const { fleet, send, render, panel } = dashboard();
@@ -95,7 +95,7 @@ test("only witnessed drives are summarized and a restart keeps a single trip wit
   expect(panel()).toContain("16.7 km · 20 min · −5%");
   save();
   expect(saved).not.toMatch(/Private|geofence|Office|active_route/);
-  const restarted = new Fleet("", false, vi.fn());
+  const restarted = new Fleet("", false, vi.fn<(...args: unknown[]) => void>());
   await restore(restarted, "broker", "driver");
   expect(restarted.car?.lastTrip).toEqual(fleet.car?.lastTrip);
   send({ state: "driving" });
@@ -122,7 +122,7 @@ test("a completed trip survives clearing the last saved telemetry field", async 
   send({ odometer: 2, state: "online" });
   send({ odometer: "nil" });
   save();
-  const restarted = new Fleet("", false, vi.fn());
+  const restarted = new Fleet("", false, vi.fn<(...args: unknown[]) => void>());
   await restore(restarted, "broker", "driver");
   expect(restarted.car?.lastTrip).toMatchObject({ km: 1, minutes: 1 });
 });

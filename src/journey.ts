@@ -1,5 +1,5 @@
-import { numeric, percentage, clock, join, type Translate } from "./format.ts";
 import type { Car, Values } from "./fleet.ts";
+import { numeric, percentage, clock, join, type Translate } from "./format.ts";
 
 type Baseline = { at: number; level?: number; km: number };
 export type Session = ({ kind: "drive" } & Baseline) | { kind: "park"; at: number; level: number };

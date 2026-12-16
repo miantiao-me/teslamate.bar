@@ -1,13 +1,41 @@
 import { contours } from "./art.ts";
-import { join } from "./format.ts";
-import { describe } from "./summary.ts";
 import type { Fleet } from "./fleet.ts";
+import { join } from "./format.ts";
 import { sections } from "./sections.ts";
+import { describe } from "./summary.ts";
 import { h, icon, row, space, type Display } from "./ui.ts";
+
+function writeStorage(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* Local preferences are optional when storage is unavailable. */
+  }
+}
+
+export function safeGrafanaUrl(raw?: string): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed || !/^https?:\/\/[^/\s]/i.test(trimmed)) return undefined;
+  try {
+    const url = new URL(trimmed);
+    if (
+      (url.protocol !== "http:" && url.protocol !== "https:") ||
+      !url.hostname ||
+      url.username ||
+      url.password
+    ) {
+      return undefined;
+    }
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
 
 export function panel(fleet: Fleet, display: Display, grafana?: string) {
   const { ui, info, src, gauge, statusColor } = display;
-  const { t, line, fg, muted, bg, surface, dark } = ui;
+  const { t, line, fg, muted, bg, surface, dark, green } = ui;
+  const grafanaUrl = safeGrafanaUrl(grafana);
   const { title, distance, value, timing, footer, odometer, charge, soc } = info;
   const { tab, tabs, details } = sections(info, ui, fleet.tab);
   const status = tab === "trip" ? info.drivingStatus : info.status;
@@ -22,14 +50,14 @@ export function panel(fleet: Fleet, display: Display, grafana?: string) {
             onClick: () => {
               fleet.selected = c.id;
               fleet.tab = undefined;
-              localStorage.setItem("vehicle", c.id);
+              writeStorage("vehicle", c.id);
               $metrix.invalidate();
             },
           };
         });
   const switchUnit = () => {
     fleet.range = !fleet.range;
-    localStorage.setItem("unit", fleet.range ? "km" : "%");
+    writeStorage("unit", fleet.range ? "km" : "%");
     $metrix.invalidate();
   };
   const sparse = fleet.needsHelp && !value;
@@ -52,6 +80,7 @@ export function panel(fleet: Fleet, display: Display, grafana?: string) {
           "ButtonBase",
           {
             tw: "self-start rounded-md cursor-pointer hover:bg-text/10 active:bg-text/15 focus-visible:bg-text/15",
+            focusRingColor: green,
             label: t("Switch battery display", "切换电量显示"),
             tooltip: t("Switch battery display", "切换电量显示"),
             onClick: switchUnit,
@@ -101,6 +130,7 @@ export function panel(fleet: Fleet, display: Display, grafana?: string) {
               "ButtonBase",
               {
                 label: title,
+                focusRingColor: green,
                 tw: "flex-row gap-1 items-center min-w-0 shrink cursor-pointer hover:bg-text/10 active:bg-text/15 rounded-md focus-visible:bg-text/15",
                 popoverMenuButton: menu,
               },
@@ -109,8 +139,7 @@ export function panel(fleet: Fleet, display: Display, grafana?: string) {
             ),
         !!menu.length && space(),
         !!lock && row(icon(lock, 14, muted), line(info.locks, 12, muted)),
-        !!grafana &&
-          /^https?:\/\/[^\s@]+$/i.test(grafana) &&
+        !!grafanaUrl &&
           h(
             "ButtonBase",
             {
@@ -118,10 +147,11 @@ export function panel(fleet: Fleet, display: Display, grafana?: string) {
               height: 28,
               center: true,
               radius: 7,
+              focusRingColor: green,
               tw: "cursor-pointer hover:bg-text/10 active:bg-text/15 focus-visible:bg-text/15",
               label: "Grafana",
               tooltip: t("Open Grafana", "打开 Grafana"),
-              onClick: () => $metrix.openURL(grafana),
+              onClick: () => $metrix.openURL(grafanaUrl),
             },
             icon("line-chart-line", 18, muted),
           ),
@@ -166,6 +196,7 @@ export function panel(fleet: Fleet, display: Display, grafana?: string) {
             h(
               "ButtonBase",
               {
+                focusRingColor: green,
                 tw: `items-center justify-center px-2 h-8 rounded-md cursor-pointer focus-visible:bg-text/15 ${key === tab ? "bg-text/10" : "hover:bg-text/5 active:bg-text/15"}`,
                 label,
                 onClick: () => {

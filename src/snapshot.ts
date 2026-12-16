@@ -1,6 +1,6 @@
-import { groupReading } from "./openings.ts";
-import type { Trip } from "./journey.ts";
 import type { Car, Fleet, Values } from "./fleet.ts";
+import type { Trip } from "./journey.ts";
+import { groupReading } from "./openings.ts";
 
 // Never restore a charging session, alert, route or presence signal from disk.
 export const savedFields = [

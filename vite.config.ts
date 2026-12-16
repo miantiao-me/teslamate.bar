@@ -36,6 +36,21 @@ export default defineConfig({
     minify: false,
     lib: { entry: "src/index.ts", formats: ["es"] },
   },
-  fmt: { ignorePatterns: ["dist/**", "AGENTS.md", "LICENSE"] },
-  lint: { options: { typeAware: true, typeCheck: true }, ignorePatterns: ["dist/**"] },
+  fmt: {
+    sortImports: { newlinesBetween: false },
+    sortTailwindcss: {},
+    ignorePatterns: ["dist/**", "AGENTS.md", "LICENSE"],
+  },
+  lint: {
+    plugins: ["unicorn", "typescript", "oxc", "react", "promise", "import", "jsx-a11y", "vitest"],
+    categories: { correctness: "error" },
+    rules: { "import/no-cycle": "error", "typescript/return-await": "error" },
+    options: {
+      typeAware: true,
+      typeCheck: true,
+      denyWarnings: true,
+      reportUnusedDisableDirectives: "error",
+    },
+    ignorePatterns: ["dist/**"],
+  },
 });
