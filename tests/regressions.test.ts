@@ -333,8 +333,8 @@ test("UI contracts: tabular-nums, focusRingColor, widget color/background/snapsh
     fileURLToPath(new URL("../build/teslamate.bar.xml", import.meta.url)),
     "utf8",
   );
-  expect(manifestXml).toContain('version="0.5.1"');
-  expect(manifestXml).toContain('min-app-version="0.4.7"');
+  expect(manifestXml).toContain('version="0.5.2"');
+  expect(manifestXml).toContain('min-app-version="0.6.0"');
   expect(manifestXml).toMatch(/apis="[^"]*\bnotification\b/);
   expect(manifestXml).toMatch(/<input name="broker"[^>]*required="true"/);
   expect(manifestXml).not.toContain("192.168.");
