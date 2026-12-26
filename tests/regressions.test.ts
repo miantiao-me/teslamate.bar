@@ -280,7 +280,8 @@ test("UI contracts: tabular-nums, focusRingColor, widget color/background/snapsh
       expect(node.props.color).toBeDefined();
       expect(node.props.textColor).toBeUndefined();
     }
-    expect(JSON.stringify(card)).toContain("Snapshot");
+    expect(JSON.stringify(card)).not.toContain("Snapshot");
+    expect(JSON.stringify(card)).toContain("MQTT broker");
   }
   const setupBtn = nodes(emptyView.panel).find((n) => n.type === "ButtonBase");
   expect(setupBtn?.props.focusRingColor).toBe("#33cc99");
@@ -333,7 +334,7 @@ test("UI contracts: tabular-nums, focusRingColor, widget color/background/snapsh
     fileURLToPath(new URL("../build/teslamate.bar.xml", import.meta.url)),
     "utf8",
   );
-  expect(manifestXml).toContain('version="0.5.2"');
+  expect(manifestXml).toContain('version="0.5.3"');
   expect(manifestXml).toContain('min-app-version="0.6.0"');
   expect(manifestXml).toMatch(/apis="[^"]*\bnotification\b/);
   expect(manifestXml).toMatch(/<input name="broker"[^>]*required="true"/);

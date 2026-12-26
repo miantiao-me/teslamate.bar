@@ -24,15 +24,42 @@ export function view(fleet: Fleet, zh: boolean, dark: boolean, grafana?: string,
       fleet.state === "invalid" || fleet.state === "denied" || fleet.state === "disconnected";
     const empty = h(
       "Column",
-      { alignItems: "center", gap: 10, padding: 14, background: bg },
-      widgetText("TeslaMate", 16, ui.fg, 600),
-      widgetText(state, 13, muted),
-      widgetText(t("Snapshot", "快照"), 11, muted),
+      { gap: 6, padding: 14, background: bg },
+      widgetText("TeslaMate", 14, ui.fg, 600),
+      space(),
+      widgetText(
+        fleet.state === "setup" ? t("Not connected", "尚未连接") : state,
+        14,
+        issue ? ui.orange : ui.fg,
+        600,
+        3,
+      ),
+      fleet.state === "setup" &&
+        widgetText(
+          t("Add an MQTT broker in settings.", "在看板设置中填写 MQTT 服务器地址。"),
+          12,
+          muted,
+          400,
+          3,
+        ),
+      space(),
     );
     const emptyNotch = {
       minimal: icon("car-line", 16, "#ffffff"),
       compact: { leading: icon("car-line", 16, "#ffffff"), trailing: h("Spacer") },
-      expanded: h("Column", { padding: 16 }, text(state, 14, "#ffffff")),
+      expanded: h(
+        "Column",
+        { padding: 16 },
+        text(
+          fleet.state === "setup"
+            ? t("Add an MQTT broker in settings.", "在看板设置中填写 MQTT 服务器地址。")
+            : state,
+          14,
+          "#f2f7f5",
+          500,
+          2,
+        ),
+      ),
     };
     return {
       tray: { icon: "ri:car-line", tooltip: state },
